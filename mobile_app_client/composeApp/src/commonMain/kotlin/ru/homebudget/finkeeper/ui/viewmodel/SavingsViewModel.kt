@@ -186,6 +186,7 @@ class SavingsViewModel(
     fun createGoal(
         name: String,
         targetAmount: Double,
+        visibility: String = "family",
     ) {
         viewModelScope.launch {
             _state.value = _state.value.copy(actionError = null)
@@ -195,6 +196,7 @@ class SavingsViewModel(
                     userId = currentUserId,
                     name = name,
                     targetAmount = targetAmount,
+                    visibility = visibility,
                 ).getOrThrow()
                 analyticsTracker.logEvent(AnalyticsEvents.SAVINGS_GOAL_CREATED)
 
@@ -211,6 +213,7 @@ class SavingsViewModel(
         name: String?,
         targetAmount: Double?,
         currentAmount: Double?,
+        visibility: String? = null,
     ) {
         viewModelScope.launch {
             _state.value = _state.value.copy(actionError = null)
@@ -221,6 +224,7 @@ class SavingsViewModel(
                     name = name,
                     targetAmount = targetAmount,
                     currentAmount = currentAmount,
+                    visibility = visibility,
                 ).getOrThrow()
 
                 loadData(showLoader = false, syncFromServer = false)

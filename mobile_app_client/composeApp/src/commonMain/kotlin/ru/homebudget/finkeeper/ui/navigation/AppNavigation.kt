@@ -58,6 +58,7 @@ import org.koin.compose.koinInject
 import ru.homebudget.finkeeper.data.analytics.AnalyticsEvents
 import ru.homebudget.finkeeper.data.analytics.AnalyticsTracker
 import ru.homebudget.finkeeper.data.remote.TokenStorage
+import ru.homebudget.finkeeper.data.repository.SyncManager
 import ru.homebudget.finkeeper.data.repository.WebSocketService
 import ru.homebudget.finkeeper.data.update.AppUpdateChecker
 import ru.homebudget.finkeeper.data.update.AppUpdateStatus
@@ -120,6 +121,7 @@ fun AppNavigation(
     val tokenStorage = koinInject<TokenStorage>()
     val analyticsTracker = koinInject<AnalyticsTracker>()
     val webSocketService = koinInject<WebSocketService>()
+    val syncManager = koinInject<SyncManager>()
     val securityOnboardingPromptState = remember { SecurityOnboardingPromptState(tokenStorage) }
     val appUpdateChecker = koinInject<AppUpdateChecker>()
     val appUpdatePromptState = remember { AppUpdatePromptState() }
@@ -135,6 +137,14 @@ fun AppNavigation(
                 settingsViewModel.loadBackups()
                 settingsViewModel.loadSessions()
                 dashboardViewModel.loadData(showLoader = false)
+            } else if (event.entity == "family") {
+                authViewModel.refreshFamily()
+                authViewModel.refreshEntitlements()
+                syncManager.resetSyncedCacheAndSync()
+                dashboardViewModel.loadData(showLoader = false)
+                monthViewModel.loadData(showLoader = false)
+                categoriesViewModel.loadData(showLoader = false)
+                savingsViewModel.loadData(showLoader = false)
             }
         }
     }
@@ -267,6 +277,7 @@ fun AppNavigation(
                             DashboardScreen(
                                 state = dashboardState,
                                 entitlements = authState.entitlements,
+                                family = authState.family,
                                 onRefresh = { dashboardViewModel.loadData() },
                                 onPrevMonth = { dashboardViewModel.prevMonth() },
                                 onNextMonth = { dashboardViewModel.nextMonth() },
@@ -297,12 +308,14 @@ fun AppNavigation(
                         ) {
                             MonthViewScreen(
                                 state = monthState,
+                                family = authState.family,
+                                currentUserId = authState.user?.id ?: 0,
                                 onPrevMonth = { monthViewModel.prevMonth() },
                                 onNextMonth = { monthViewModel.nextMonth() },
                                 onSetActiveTab = { monthViewModel.setActiveTab(it) },
-                                onAddIncome = { source, amount -> monthViewModel.addIncome(source, amount) },
-                                onAddIncomeWithSourceCheck = { source, amount -> monthViewModel.addIncomeWithSourceCheck(source, amount) },
-                                onAddExpense = { catId, amount, comment -> monthViewModel.addExpense(catId, amount, comment) },
+                                onAddIncome = { source, amount, vis -> monthViewModel.addIncome(source, amount, vis) },
+                                onAddIncomeWithSourceCheck = { source, amount, vis -> monthViewModel.addIncomeWithSourceCheck(source, amount, vis) },
+                                onAddExpense = { catId, amount, comment, vis -> monthViewModel.addExpense(catId, amount, comment, vis) },
                                 onUpdateIncome = { id, amount, _ -> monthViewModel.updateIncome(id, amount) },
                                 onUpdateExpense = { id, amount, comment -> monthViewModel.updateExpense(id, amount, comment) },
                                 onDeleteIncome = { monthViewModel.deleteIncome(it) },
@@ -328,11 +341,13 @@ fun AppNavigation(
                         ) {
                             CategoriesScreen(
                                 state = categoriesState,
+                                family = authState.family,
+                                currentUserId = authState.user?.id ?: 0,
                                 onSetActiveTab = { categoriesViewModel.setActiveTab(it) },
-                                onAddCategory = { categoriesViewModel.addCategory(it) },
+                                onAddCategory = { name, vis -> categoriesViewModel.addCategory(name, vis) },
                                 onUpdateCategory = { id, name -> categoriesViewModel.updateCategory(id, name) },
                                 onDeactivateCategory = { categoriesViewModel.deactivateCategory(it) },
-                                onAddIncomeSource = { categoriesViewModel.addIncomeSource(it) },
+                                onAddIncomeSource = { name, vis -> categoriesViewModel.addIncomeSource(name, vis) },
                                 onUpdateIncomeSource = { id, name -> categoriesViewModel.updateIncomeSource(id, name) },
                                 onDeactivateIncomeSource = { categoriesViewModel.deactivateIncomeSource(it) },
                                 onRefresh = { categoriesViewModel.loadData() },
@@ -342,11 +357,11 @@ fun AppNavigation(
                                 onUpdateIncomeSourcesOrder = { categoriesViewModel.updateIncomeSourcesOrder(it) },
                                 onReorderCategories = { categoriesViewModel.reorderCategories(it) },
                                 onReorderIncomeSources = { categoriesViewModel.reorderIncomeSources(it) },
-                                onAddFixedCategory = { name, amount, day, requireConfirm -> categoriesViewModel.addFixedCategory(name, amount, day, requireConfirm) },
-                                onUpdateFixedCategory = { id, name, amount, day, requireConfirm -> categoriesViewModel.updateFixedCategory(id, name, amount, day, requireConfirm) },
+                                onAddFixedCategory = { name, amount, day, requireConfirm, vis -> categoriesViewModel.addFixedCategory(name, amount, day, requireConfirm, vis) },
+                                onUpdateFixedCategory = { id, name, amount, day, requireConfirm, vis -> categoriesViewModel.updateFixedCategory(id, name, amount, day, requireConfirm, vis) },
                                 onDeactivateFixedCategory = { categoriesViewModel.deactivateFixedCategory(it) },
-                                onAddFixedIncomeSource = { name, amount, day, requireConfirm -> categoriesViewModel.addFixedIncomeSource(name, amount, day, requireConfirm) },
-                                onUpdateFixedIncomeSource = { id, name, amount, day, requireConfirm -> categoriesViewModel.updateFixedIncomeSource(id, name, amount, day, requireConfirm) },
+                                onAddFixedIncomeSource = { name, amount, day, requireConfirm, vis -> categoriesViewModel.addFixedIncomeSource(name, amount, day, requireConfirm, vis) },
+                                onUpdateFixedIncomeSource = { id, name, amount, day, requireConfirm, vis -> categoriesViewModel.updateFixedIncomeSource(id, name, amount, day, requireConfirm, vis) },
                                 onDeactivateFixedIncomeSource = { categoriesViewModel.deactivateFixedIncomeSource(it) },
                                 onDismissError = { categoriesViewModel.clearError() },
                             )
@@ -359,8 +374,10 @@ fun AppNavigation(
                         ) {
                             SavingsScreen(
                                 state = savingsState,
-                                onCreateGoal = { name, target -> savingsViewModel.createGoal(name, target) },
-                                onUpdateGoal = { id, name, target, current -> savingsViewModel.updateGoal(id, name, target, current) },
+                                family = authState.family,
+                                currentUserId = authState.user?.id ?: 0,
+                                onCreateGoal = { name, target, vis -> savingsViewModel.createGoal(name, target, vis) },
+                                onUpdateGoal = { id, name, target, current, vis -> savingsViewModel.updateGoal(id, name, target, current, vis) },
                                 onDeleteGoal = { savingsViewModel.deleteGoal(it) },
                                 onAddTransaction = { goalId, amount -> savingsViewModel.addTransaction(goalId, amount) },
                                 onRefresh = { savingsViewModel.loadData() },
@@ -368,11 +385,23 @@ fun AppNavigation(
                             )
                         }
 
-                    Screen.Settings ->
+                    Screen.Settings -> {
+                        val onFamilyUpdated: (ru.homebudget.finkeeper.data.model.FamilyStatusResponse, ru.homebudget.finkeeper.data.model.Entitlements?) -> Unit =
+                            { fam, ent ->
+                                authViewModel.updateFamilyState(fam, ent)
+                                dashboardViewModel.loadData(showLoader = false)
+                                monthViewModel.loadData(showLoader = false)
+                                categoriesViewModel.loadData(showLoader = false)
+                                savingsViewModel.loadData(showLoader = false)
+                                if (!fam.inFamily || fam.isOwner) {
+                                    settingsViewModel.loadBackups()
+                                }
+                            }
                         SettingsScreen(
                             state = settingsState,
                             user = authState.user,
                             entitlements = authState.entitlements,
+                            family = authState.family,
                             username = authState.user?.username ?: "",
                             onUpdateUsername = { name, callback ->
                                 settingsViewModel.updateUsername(name, callback)
@@ -428,6 +457,17 @@ fun AppNavigation(
                             isPromoBusy = authState.isPaywallBusy,
                             promoError = if (!authState.isPaywallVisible) authState.paywallError else null,
                             promoSuccessMessage = if (!authState.isPaywallVisible) authState.paywallSuccessMessage else null,
+                            onCreateFamilyGroup = { name -> settingsViewModel.createFamilyGroup(name, onFamilyUpdated) },
+                            onJoinFamilyByCode = { code -> settingsViewModel.joinFamilyByCode(code, onFamilyUpdated) },
+                            onUpdateFamilySettings = { name, mode -> settingsViewModel.updateFamilySettings(name, mode, onFamilyUpdated) },
+                            onUpdateFamilyRolePermissions = { role, perms -> settingsViewModel.updateFamilyRolePermissions(role, perms, onFamilyUpdated) },
+                            onUpdateFamilyMemberRole = { uid, role -> settingsViewModel.updateFamilyMemberRole(uid, role, onFamilyUpdated) },
+                            onRemoveFamilyMember = { uid -> settingsViewModel.removeFamilyMember(uid, onFamilyUpdated) },
+                            onUpdateFamilyPersonalSharing = { sharing -> settingsViewModel.updateFamilyPersonalSharing(sharing, onFamilyUpdated) },
+                            onCreateFamilyInvite = { role -> settingsViewModel.createFamilyInvite(role, onFamilyUpdated) },
+                            onRevokeFamilyInvite = { inviteId -> settingsViewModel.revokeFamilyInvite(inviteId, onFamilyUpdated) },
+                            onLeaveFamilyGroup = { settingsViewModel.leaveFamilyGroup(onFamilyUpdated) },
+                            onDissolveFamilyGroup = { settingsViewModel.deleteFamilyGroup(onFamilyUpdated) },
                             onLogout = { authViewModel.logout() },
                             onClearStatus = { settingsViewModel.clearStatus() },
                             onRetrySync = { settingsViewModel.retrySync() },
@@ -438,6 +478,7 @@ fun AppNavigation(
                             onUiScaleChange = onUiScaleChange,
                             expandAccountProtection = settingsFocusAccountProtection,
                         )
+                    }
                 }
             }
         }
@@ -454,7 +495,8 @@ fun AppNavigation(
                 isDark = isDark,
                 semantic = semantic,
                 username = authState.user?.username ?: "",
-                totalAssets = dashboardState.totalAssets,
+                totalAssets = if (!authState.family.inFamily || authState.family.permissions.savingsView) dashboardState.totalAssets else null,
+                showTotalAssets = !authState.family.inFamily || authState.family.permissions.savingsView,
                 resource = dashboardState.availableWithoutSavings,
                 available = dashboardState.available,
             )
@@ -818,6 +860,7 @@ private fun DesktopSidebar(
     semantic: AppSemanticColors,
     username: String,
     totalAssets: Double?,
+    showTotalAssets: Boolean = true,
     resource: Double?,
     available: Double,
 ) {
@@ -941,6 +984,7 @@ private fun DesktopSidebar(
                     .background(activeColor.copy(alpha = 0.1f))
                     .padding(12.dp),
             ) {
+            if (showTotalAssets) {
                 Text(
                     text = Strings.TOTAL_ASSETS,
                     style = MaterialTheme.typography.labelSmall,
@@ -952,6 +996,7 @@ private fun DesktopSidebar(
                     color = activeColor,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
+            }
                 Text(
                     text = Strings.RESOURCE,
                     style = MaterialTheme.typography.labelSmall,

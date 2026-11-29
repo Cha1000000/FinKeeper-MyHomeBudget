@@ -80,18 +80,52 @@ private fun runAdditiveMigrations(driver: SqlDriver) {
         }
     }
 
-    // v2.2.5 — savings_transactions.month_id у баз, созданных до его появления
+    // v2.2.5 — savings_transactions.month_id у баз, созданных до его появления.
+    // Запускаем ДО добавления колонок v2.3.0, чтобы пересборка таблицы сохранила итоговый
+    // порядок колонок (v2.3.0 колонки всегда в самом конце — как в .sq и после ALTER TABLE).
     migrateSavingsTransactionsMonthColumn(driver)
 
-    // v2.2.1 — схлопывание локальных дублей категорий/источников по (user_id, name) c
-    // перепривязкой ссылок (расходы/доходы/бюджеты/план) и UNIQUE-индексы против повторного
-    // появления. Для свежих БД индексы уже есть из схемы (.sq), здесь — путь для существующих
-    // установок (см. [[kmp-db-migrations]]).
+    val familyMigrations = listOf(
+        // v2.3.0 — Семейный доступ: авторство и область видимости записей (family/personal/private)
+        "ALTER TABLE categories ADD COLUMN author_user_id INTEGER",
+        "ALTER TABLE categories ADD COLUMN author_name TEXT",
+        "ALTER TABLE categories ADD COLUMN visibility TEXT NOT NULL DEFAULT 'family'",
+        "ALTER TABLE income_sources ADD COLUMN author_user_id INTEGER",
+        "ALTER TABLE income_sources ADD COLUMN author_name TEXT",
+        "ALTER TABLE income_sources ADD COLUMN visibility TEXT NOT NULL DEFAULT 'family'",
+        "ALTER TABLE incomes ADD COLUMN author_user_id INTEGER",
+        "ALTER TABLE incomes ADD COLUMN author_name TEXT",
+        "ALTER TABLE incomes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'family'",
+        "ALTER TABLE expenses ADD COLUMN author_user_id INTEGER",
+        "ALTER TABLE expenses ADD COLUMN author_name TEXT",
+        "ALTER TABLE expenses ADD COLUMN visibility TEXT NOT NULL DEFAULT 'family'",
+        "ALTER TABLE savings_goals ADD COLUMN author_user_id INTEGER",
+        "ALTER TABLE savings_goals ADD COLUMN author_name TEXT",
+        "ALTER TABLE savings_goals ADD COLUMN visibility TEXT NOT NULL DEFAULT 'family'",
+        "ALTER TABLE savings_transactions ADD COLUMN author_user_id INTEGER",
+        "ALTER TABLE savings_transactions ADD COLUMN author_name TEXT",
+        "ALTER TABLE savings_transactions ADD COLUMN visibility TEXT NOT NULL DEFAULT 'family'",
+        // Заменяем глобальный UNIQUE(user_id, name) на частичные индексы (family отдельно от personal/private),
+        // чтобы у участников семьи могли существовать одноимённые личные категории/источники
+        "DROP INDEX IF EXISTS idx_categories_user_name",
+        "DROP INDEX IF EXISTS idx_income_sources_user_name",
+    )
+    for (sql in familyMigrations) {
+        try {
+            driver.execute(null, sql, 0)
+        } catch (_: Exception) {
+            // Колонка/индекс уже применены — идём дальше.
+        }
+    }
+
+    // v2.2.1 + v2.3.0 — схлопывание локальных дублей общих (visibility='family') категорий/источников
+    // по (user_id, name) с перепривязкой ссылок и частичными UNIQUE-индексами
     dedupeUserScopedLocal(
         driver,
         buildDedupeStatements(
             table = "categories",
-            indexName = "idx_categories_user_name",
+            familyIndexName = "idx_categories_family_name",
+            personalIndexName = "idx_categories_personal_name",
             refs = listOf(
                 DedupRef("expenses", "category_id"),
                 DedupRef("budgets", "category_id", unique = true),
@@ -104,7 +138,8 @@ private fun runAdditiveMigrations(driver: SqlDriver) {
         driver,
         buildDedupeStatements(
             table = "income_sources",
-            indexName = "idx_income_sources_user_name",
+            familyIndexName = "idx_income_sources_family_name",
+            personalIndexName = "idx_income_sources_personal_name",
             refs = listOf(
                 DedupRef("incomes", "income_source_id"),
                 DedupRef("planned_overrides", "template_id", where = "template_type = 'income_source'", unique = true),
@@ -122,22 +157,30 @@ private data class DedupRef(
 )
 
 /**
- * Строит упорядоченный список SQL для схлопывания дублей в [table] по (user_id, name):
+ * Строит упорядоченный список SQL для схлопывания дублей в [table] по (user_id, name)
+ * среди записей с visibility='family':
  * 1) перепривязка ссылок с дублей на «канонический» (минимальный id) ряд;
  * 2) у уникальных ссылок — удаление конфликтных остатков;
- * 3) удаление самих дублей; 4) создание UNIQUE-индекса.
+ * 3) удаление самих дублей; 4) создание частичных UNIQUE-индексов (family и personal/private).
  * Только корреляционные подзапросы (без UPDATE..FROM / оконных) — работает и на старом SQLite (Android minSdk 24).
  */
-private fun buildDedupeStatements(table: String, indexName: String, refs: List<DedupRef>): List<String> {
+private fun buildDedupeStatements(
+    table: String,
+    familyIndexName: String,
+    personalIndexName: String,
+    refs: List<DedupRef>,
+): List<String> {
     val dupIds =
         "SELECT x.id FROM $table x " +
-            "WHERE x.id > (SELECT MIN(y.id) FROM $table y WHERE y.user_id = x.user_id AND y.name = x.name)"
+            "WHERE COALESCE(x.visibility, 'family') = 'family' " +
+            "AND x.id > (SELECT MIN(y.id) FROM $table y WHERE y.user_id = x.user_id AND y.name = x.name AND COALESCE(y.visibility, 'family') = 'family')"
     val stmts = mutableListOf<String>()
     for (ref in refs) {
         val canonical =
             "(SELECT MIN(y.id) FROM $table y " +
                 "WHERE y.user_id = (SELECT user_id FROM $table WHERE id = ${ref.table}.${ref.column}) " +
-                "AND y.name = (SELECT name FROM $table WHERE id = ${ref.table}.${ref.column}))"
+                "AND y.name = (SELECT name FROM $table WHERE id = ${ref.table}.${ref.column}) " +
+                "AND COALESCE(y.visibility, 'family') = 'family')"
         val extra = ref.where?.let { " AND $it" } ?: ""
         val verb = if (ref.unique) "UPDATE OR IGNORE" else "UPDATE"
         stmts += "$verb ${ref.table} SET ${ref.column} = $canonical WHERE ${ref.column} IN ($dupIds)$extra"
@@ -146,7 +189,8 @@ private fun buildDedupeStatements(table: String, indexName: String, refs: List<D
         }
     }
     stmts += "DELETE FROM $table WHERE id IN ($dupIds)"
-    stmts += "CREATE UNIQUE INDEX IF NOT EXISTS $indexName ON $table(user_id, name)"
+    stmts += "CREATE UNIQUE INDEX IF NOT EXISTS $familyIndexName ON $table(user_id, name) WHERE visibility = 'family'"
+    stmts += "CREATE UNIQUE INDEX IF NOT EXISTS $personalIndexName ON $table(user_id, author_user_id, name) WHERE visibility IN ('personal', 'private')"
     return stmts
 }
 

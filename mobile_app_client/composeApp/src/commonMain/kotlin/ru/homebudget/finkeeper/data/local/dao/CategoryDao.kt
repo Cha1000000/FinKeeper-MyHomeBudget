@@ -30,7 +30,10 @@ class CategoryDao(
         createdAt: String,
         updatedAt: String,
         serverId: String? = null,
-        syncStatus: String = "synced"
+        syncStatus: String = "synced",
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ) {
         queries.insertCategory(
             user_id = userId,
@@ -44,6 +47,9 @@ class CategoryDao(
             fixed_amount = fixedAmount,
             auto_day = autoDay,
             require_confirm = requireConfirm,
+            author_user_id = authorUserId,
+            author_name = authorName,
+            visibility = visibility,
             created_at = createdAt,
             updated_at = updatedAt,
             server_id = serverId,
@@ -69,7 +75,10 @@ class CategoryDao(
         createdAt: String,
         updatedAt: String,
         serverId: String? = null,
-        syncStatus: String = "synced"
+        syncStatus: String = "synced",
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ): Long {
         return database.transactionWithResult {
             queries.insertCategory(
@@ -84,6 +93,9 @@ class CategoryDao(
                 fixed_amount = fixedAmount,
                 auto_day = autoDay,
                 require_confirm = requireConfirm,
+                author_user_id = authorUserId,
+                author_name = authorName,
+                visibility = visibility,
                 created_at = createdAt,
                 updated_at = updatedAt,
                 server_id = serverId,
@@ -110,7 +122,10 @@ class CategoryDao(
         requireConfirm: Long = 0L,
         updatedAt: String,
         serverId: String? = null,
-        syncStatus: String = "synced"
+        syncStatus: String = "synced",
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ) {
         queries.updateCategoryById(
             name = name,
@@ -123,6 +138,9 @@ class CategoryDao(
             fixed_amount = fixedAmount,
             auto_day = autoDay,
             require_confirm = requireConfirm,
+            author_user_id = authorUserId,
+            author_name = authorName,
+            visibility = visibility,
             updated_at = updatedAt,
             server_id = serverId,
             sync_status = syncStatus,
@@ -243,10 +261,11 @@ class CategoryDao(
      * Get category by user ID and name
      */
     fun getByName(userId: Long, name: String): Category? {
-        // executeAsList().firstOrNull(), а не executeAsOneOrNull(): у пострадавших от бага дублей
-        // юзеров локально может быть >1 строки с одинаковым (user_id, name) — executeAsOneOrNull
-        // в этом случае бросает исключение. Дедуп таких строк делает runAdditiveMigrations.
         return queries.getCategoryByName(userId, name).executeAsList().firstOrNull()?.let { toCategory(it) }
+    }
+
+    fun getAllByName(userId: Long, name: String): List<Category> {
+        return queries.getCategoryByName(userId, name).executeAsList().map { toCategory(it) }
     }
 
     /**
@@ -280,7 +299,10 @@ class CategoryDao(
             createdAt = entity.created_at,
             updatedAt = entity.updated_at,
             serverId = entity.server_id,
-            syncStatus = entity.sync_status
+            syncStatus = entity.sync_status,
+            authorUserId = entity.author_user_id,
+            authorName = entity.author_name,
+            visibility = entity.visibility,
         )
     }
 }
@@ -304,5 +326,8 @@ data class Category(
     val createdAt: String,
     val updatedAt: String,
     val serverId: String?,
-    val syncStatus: String
+    val syncStatus: String,
+    val authorUserId: Long? = null,
+    val authorName: String? = null,
+    val visibility: String = "family",
 )

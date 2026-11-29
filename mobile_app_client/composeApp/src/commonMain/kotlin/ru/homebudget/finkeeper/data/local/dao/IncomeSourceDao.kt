@@ -26,7 +26,10 @@ class IncomeSourceDao(
         createdAt: String? = null,
         updatedAt: String? = null,
         serverId: String? = null,
-        syncStatus: String = "synced"
+        syncStatus: String = "synced",
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ): Long {
         val now = getCurrentTimestamp()
         return database.transactionWithResult {
@@ -39,6 +42,9 @@ class IncomeSourceDao(
                 fixed_amount = fixedAmount,
                 auto_day = autoDay,
                 require_confirm = requireConfirm,
+                author_user_id = authorUserId,
+                author_name = authorName,
+                visibility = visibility,
                 created_at = createdAt ?: now,
                 updated_at = updatedAt ?: createdAt ?: now,
                 server_id = serverId,
@@ -62,7 +68,10 @@ class IncomeSourceDao(
         requireConfirm: Long = 0L,
         updatedAt: String? = null,
         serverId: String? = null,
-        syncStatus: String = "synced"
+        syncStatus: String = "synced",
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ) {
         val now = getCurrentTimestamp()
         queries.updateIncomeSourceById(
@@ -73,6 +82,9 @@ class IncomeSourceDao(
             fixed_amount = fixedAmount,
             auto_day = autoDay,
             require_confirm = requireConfirm,
+            author_user_id = authorUserId,
+            author_name = authorName,
+            visibility = visibility,
             updated_at = updatedAt ?: now,
             server_id = serverId,
             sync_status = syncStatus,
@@ -179,9 +191,11 @@ class IncomeSourceDao(
      * Получение по имени пользователя и названию
      */
     fun getByName(userId: Long, name: String): IncomeSource? {
-        // executeAsList().firstOrNull(), а не executeAsOneOrNull(): у пострадавших от бага дублей
-        // юзеров локально может быть >1 строки с одинаковым (user_id, name). Дедуп — в runAdditiveMigrations.
         return queries.getIncomeSourceByName(userId, name).executeAsList().firstOrNull()?.let { toIncomeSource(it) }
+    }
+
+    fun getAllByName(userId: Long, name: String): List<IncomeSource> {
+        return queries.getIncomeSourceByName(userId, name).executeAsList().map { toIncomeSource(it) }
     }
 
     /**
@@ -212,7 +226,10 @@ class IncomeSourceDao(
             createdAt = entity.created_at,
             updatedAt = entity.updated_at,
             serverId = entity.server_id,
-            syncStatus = entity.sync_status
+            syncStatus = entity.sync_status,
+            authorUserId = entity.author_user_id,
+            authorName = entity.author_name,
+            visibility = entity.visibility,
         )
     }
 
@@ -237,5 +254,8 @@ data class IncomeSource(
     val createdAt: String,
     val updatedAt: String,
     val serverId: String?,
-    val syncStatus: String
+    val syncStatus: String,
+    val authorUserId: Long? = null,
+    val authorName: String? = null,
+    val visibility: String = "family",
 )

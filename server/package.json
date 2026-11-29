@@ -11,7 +11,8 @@
     "test:totals": "node --test ./test/month-totals.test.js",
     "test:sync": "node --test ./test/sync-audit.test.js",
     "test:monetization": "node --test ./test/monetization-m1.test.js",
-    "test": "npm run smoke:health && npm run test:planned && npm run test:totals && npm run test:sync && npm run test:monetization && npm run smoke:planned"
+    "test:family": "node --test ./test/monetization-m3-family.test.js",
+    "test": "npm run smoke:health && npm run test:planned && npm run test:totals && npm run test:sync && npm run test:monetization && npm run test:family && npm run smoke:planned"
   },
   "keywords": [],
   "author": "",

@@ -82,6 +82,13 @@ const promoRedeemRateLimiter = createRateLimiter({
     message: 'Слишком много попыток ввода промокода. Попробуйте позже.',
 });
 
+const familyJoinRateLimiter = createRateLimiter({
+    scope: 'family_join',
+    max: 15,
+    windowMs: config.rateLimitWindowMs,
+    message: 'Слишком много попыток ввода кода приглашения. Попробуйте позже.',
+});
+
 // Periodic cleanup of expired rate-limit buckets to prevent memory leaks
 setInterval(() => {
     const now = Date.now();
@@ -103,4 +110,5 @@ module.exports = {
     passwordRecoveryRequestRateLimiter,
     passwordRecoveryConfirmRateLimiter,
     promoRedeemRateLimiter,
+    familyJoinRateLimiter,
 };

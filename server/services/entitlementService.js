@@ -1,4 +1,4 @@
-const { db, nowIso } = require('../db/connection');
+const { db, nowIso, hasTable } = require('../db/connection');
 
 const TRIAL_DURATION_DAYS = 14;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -63,7 +63,7 @@ function getSubscriptionRow(userId) {
     return db.prepare('SELECT * FROM subscriptions WHERE user_id = ?').get(userId) || null;
 }
 
-function getUserEntitlements(userId, now = new Date()) {
+function getUserEntitlements(userId, now = new Date(), options = {}) {
     let sub = getSubscriptionRow(userId);
     const nowTime = now.getTime();
     const nowStr = now.toISOString();
@@ -98,7 +98,7 @@ function getUserEntitlements(userId, now = new Date()) {
 
     const activeProStatuses = new Set(['active', 'trial', 'grace_period']);
     const isNotExpired = !sub?.expires_at || new Date(sub.expires_at).getTime() > nowTime;
-    const isPro = Boolean(
+    const isOwnPro = Boolean(
         sub &&
         sub.plan &&
         sub.plan !== 'free' &&
@@ -106,6 +106,51 @@ function getUserEntitlements(userId, now = new Date()) {
         isNotExpired
     );
 
+    // Наследование PRO от владельца семейной группы: если своей активной подписки нет,
+    // но пользователь состоит в семье, где у владельца активен PRO — участник получает PRO.
+    if (!isOwnPro && !options.skipFamilyInheritance && hasTable('family_members') && hasTable('family_groups')) {
+        const familyRow = db.prepare(`
+            SELECT fg.owner_user_id, u.username AS owner_username
+            FROM family_members fm
+            JOIN family_groups fg ON fg.id = fm.family_group_id
+            JOIN users u ON u.id = fg.owner_user_id
+            WHERE fm.user_id = ?
+            LIMIT 1
+        `).get(userId);
+
+        if (familyRow && Number(familyRow.owner_user_id) !== Number(userId)) {
+            const ownerEnt = getUserEntitlements(familyRow.owner_user_id, now, { skipFamilyInheritance: true });
+            if (ownerEnt.isPro) {
+                const trialUsed = Boolean(sub?.trial_used);
+                return {
+                    plan: ownerEnt.plan,
+                    status: ownerEnt.status,
+                    isPro: true,
+                    isTrial: ownerEnt.isTrial,
+                    isLifetime: ownerEnt.isLifetime,
+                    trialUsed,
+                    canStartTrial: false,
+                    startedAt: ownerEnt.startedAt,
+                    expiresAt: ownerEnt.expiresAt,
+                    daysRemaining: ownerEnt.daysRemaining,
+                    source: 'family_inherited',
+                    inheritedFromFamily: true,
+                    familyOwnerName: familyRow.owner_username || null,
+                    features: {
+                        exportReports: true,
+                        extendedAnalytics: true,
+                        extendedBackups: true,
+                        unlimitedDevices: true,
+                        familyAccess: true,
+                        prioritySupport: true,
+                    },
+                    limits: { ...PRO_LIMITS },
+                };
+            }
+        }
+    }
+
+    const isPro = isOwnPro;
     const effectivePlan = isPro ? sub.plan : 'free';
     const effectiveStatus = isPro ? sub.status : (sub?.status === 'expired' ? 'expired' : 'active');
     const isTrial = Boolean(isPro && effectiveStatus === 'trial');
@@ -133,6 +178,8 @@ function getUserEntitlements(userId, now = new Date()) {
         expiresAt: isPro ? (sub?.expires_at || null) : (sub?.expires_at || null),
         daysRemaining,
         source: isPro ? (sub?.source || 'system') : 'system',
+        inheritedFromFamily: false,
+        familyOwnerName: null,
         features: {
             exportReports: isPro,
             extendedAnalytics: isPro,

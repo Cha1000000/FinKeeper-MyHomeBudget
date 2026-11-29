@@ -17,10 +17,11 @@ import {
     updateUsername,
 } from '../api';
 import type { BackupEntry, UserSessionEntry } from '../api';
-import { useAuth, useEntitlements } from '../context/AuthContext';
+import { useAuth, useEntitlements, useFamily } from '../context/AuthContext';
 import Modal from '../components/Modal';
 import PageState from '../components/PageState';
 import StatusBanner from '../components/StatusBanner';
+import FamilySettingsSection from '../components/FamilySettingsSection';
 import { ProBackupVaultIcon, ProCrownIcon, ProDevicesIcon, ProLockIcon, ProPinIcon } from '../components/ProIcons';
 
 const BACKUP_RESTORE_CONFIRMATION_TEXT = 'ВОССТАНОВИТЬ';
@@ -28,6 +29,7 @@ const BACKUP_RESTORE_CONFIRMATION_TEXT = 'ВОССТАНОВИТЬ';
 const Settings: React.FC = () => {
     const { user, updateUser, uiSettings, updateUiSettings, logout } = useAuth(); // Need login or some way to refresh user
     const { entitlements, openPaywall } = useEntitlements();
+    const { family, isOwner: isFamilyOwner } = useFamily();
     const [username, setUsername] = useState(user?.username || '');
     const [email, setEmail] = useState(user?.email || user?.recoveryEmail || '');
     const [currentPassword, setCurrentPassword] = useState('');
@@ -129,9 +131,13 @@ const Settings: React.FC = () => {
     }, []);
 
     useEffect(() => {
-        void loadBackups();
+        if (isFamilyOwner) {
+            void loadBackups();
+        } else {
+            setBackups([]);
+        }
         void loadSessions();
-    }, [loadBackups, loadSessions, entitlements.isPro]);
+    }, [loadBackups, loadSessions, entitlements.isPro, isFamilyOwner]);
 
     const closeModal = () => {
         if (!isLoading) {
@@ -616,6 +622,9 @@ const Settings: React.FC = () => {
                     </div>
                 </div>
 
+                {/* Семейный доступ, права ролей и видимость личных финансов */}
+                <FamilySettingsSection onNotify={setStatusMessage} />
+
                 {/* Profile Settings */}
                 <div className="bg-[var(--color-surface)]/90 dark:bg-[var(--color-surface)]/90 backdrop-blur-md rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.2)] border border-[var(--color-border-default)] dark:border-[var(--color-border-default)] overflow-hidden transition-colors">
                     <div className="p-6 border-b border-[var(--color-border-default)] dark:border-[var(--color-border-default)]/60 bg-slate-50/40 dark:bg-[var(--color-surface-soft)]/40 transition-colors">
@@ -936,6 +945,23 @@ const Settings: React.FC = () => {
                 </div>
 
                 {/* Data Management */}
+                {!isFamilyOwner && family.inFamily ? (
+                    <div className="bg-[var(--color-surface)]/90 dark:bg-[var(--color-surface)]/90 backdrop-blur-md rounded-3xl border border-[var(--color-border-default)] p-6 transition-colors">
+                        <div className="flex items-start gap-3">
+                            <div className="p-2 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-xl">
+                                <ProBackupVaultIcon className="w-5 h-5" />
+                            </div>
+                            <div>
+                                <h2 className="text-base font-bold text-slate-800 dark:text-[var(--color-text-main)]">
+                                    Резервные копии семейного бюджета
+                                </h2>
+                                <p className="mt-1 text-sm text-slate-500 dark:text-[var(--color-text-muted)]">
+                                    Создание, восстановление и экспорт резервных копий общего бюджета доступны только владельцу семейной группы.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                ) : (
                 <div className="bg-[var(--color-surface)]/90 dark:bg-[var(--color-surface)]/90 backdrop-blur-md rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.2)] border border-[var(--color-border-default)] dark:border-[var(--color-border-default)] overflow-hidden transition-colors">
                     <div className="p-6 border-b border-[var(--color-border-default)] dark:border-[var(--color-border-default)]/60 bg-slate-50/40 dark:bg-[var(--color-surface-soft)]/40 flex flex-wrap items-center justify-between gap-3 transition-colors">
                         <h2 className="text-lg font-bold text-slate-800 dark:text-[var(--color-text-main)] flex items-center gap-3 transition-colors">
@@ -1100,6 +1126,7 @@ const Settings: React.FC = () => {
                         </div>
                     </div>
                 </div>
+                )}
 
                 {/* Активные устройства и сессии */}
                 <div className="bg-[var(--color-surface)]/90 dark:bg-[var(--color-surface)]/90 backdrop-blur-md rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.2)] border border-[var(--color-border-default)] dark:border-[var(--color-border-default)] overflow-hidden transition-colors">

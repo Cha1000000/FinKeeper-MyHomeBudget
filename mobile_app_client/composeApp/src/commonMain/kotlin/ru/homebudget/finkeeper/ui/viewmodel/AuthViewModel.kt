@@ -15,6 +15,7 @@ import ru.homebudget.finkeeper.data.analytics.NoOpAnalyticsTracker
 import ru.homebudget.finkeeper.data.model.AuthData
 import ru.homebudget.finkeeper.data.model.DebugTokenPreview
 import ru.homebudget.finkeeper.data.model.Entitlements
+import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
 import ru.homebudget.finkeeper.data.model.SocialProvider
 import ru.homebudget.finkeeper.data.model.User
 import ru.homebudget.finkeeper.data.remote.AuthSessionEvent
@@ -30,6 +31,7 @@ import ru.homebudget.finkeeper.util.withRetry
 data class AuthState(
     val user: User? = null,
     val entitlements: Entitlements = Entitlements.FREE_DEFAULT,
+    val family: FamilyStatusResponse = FamilyStatusResponse.SOLO_DEFAULT,
     val isLoading: Boolean = true,
     val isAuthenticated: Boolean = false,
     val error: String? = null,
@@ -64,6 +66,7 @@ class AuthViewModel(
             _state.value.copy(
                 user = null,
                 entitlements = Entitlements.FREE_DEFAULT,
+                family = FamilyStatusResponse.SOLO_DEFAULT,
                 isLoading = false,
                 isAuthenticated = false,
                 error = null,
@@ -90,6 +93,15 @@ class AuthViewModel(
             ?: Entitlements.FREE_DEFAULT
     }
 
+    private fun resolveUserFamily(user: User): FamilyStatusResponse {
+        val serverFamily = user.family
+        if (serverFamily != null) {
+            tokenStorage.saveCachedFamilyStatus(user.id.toLong(), serverFamily)
+            return serverFamily
+        }
+        return tokenStorage.loadCachedFamilyStatus(user.id.toLong()) ?: FamilyStatusResponse.SOLO_DEFAULT
+    }
+
     private fun persistAuthData(authData: AuthData) {
         tokenStorage.accessToken = authData.accessToken
         tokenStorage.refreshToken = authData.refreshToken
@@ -98,6 +110,9 @@ class AuthViewModel(
         tokenStorage.email = authData.user.email
         authData.user.entitlements?.let {
             tokenStorage.saveCachedEntitlements(authData.user.id.toLong(), it)
+        }
+        authData.user.family?.let {
+            tokenStorage.saveCachedFamilyStatus(authData.user.id.toLong(), it)
         }
         analyticsTracker.setUserId(authData.user.id.toLong())
     }
@@ -117,11 +132,13 @@ class AuthViewModel(
         val uid = tokenStorage.userId.toInt()
         val cachedEnt = tokenStorage.loadCachedEntitlements(tokenStorage.userId)
             ?.withOfflineGrace(isOffline = true, nowEpochMillis = Clock.System.now().toEpochMilliseconds())
+        val cachedFam = tokenStorage.loadCachedFamilyStatus(tokenStorage.userId)
         return User(
             id = uid,
             username = tokenStorage.username ?: "Офлайн",
             email = tokenStorage.email,
             entitlements = cachedEnt,
+            family = cachedFam,
         )
     }
 
@@ -141,6 +158,7 @@ class AuthViewModel(
             _state.value = _state.value.copy(
                 user = localUser,
                 entitlements = resolveUserEntitlements(localUser, isOffline = true),
+                family = resolveUserFamily(localUser),
                 isLoading = false,
                 isAuthenticated = true,
                 error = null,
@@ -156,9 +174,11 @@ class AuthViewModel(
                 tokenStorage.username = user.username
                 tokenStorage.email = user.email
                 val resolvedEntitlements = resolveUserEntitlements(user, isOffline = false)
+                val resolvedFamily = resolveUserFamily(user)
                 _state.value = _state.value.copy(
                     user = user,
                     entitlements = resolvedEntitlements,
+                    family = resolvedFamily,
                     isLoading = false,
                     isAuthenticated = true,
                     error = null,
@@ -182,6 +202,7 @@ class AuthViewModel(
                             _state.value = _state.value.copy(
                                 user = user,
                                 entitlements = resolveUserEntitlements(user, isOffline = false),
+                                family = resolveUserFamily(user),
                                 isLoading = false,
                                 isAuthenticated = true,
                                 error = null,
@@ -286,6 +307,8 @@ class AuthViewModel(
                     _state.value =
                         _state.value.copy(
                             user = authData.user,
+                            entitlements = resolveUserEntitlements(authData.user, isOffline = false),
+                            family = resolveUserFamily(authData.user),
                             isLoading = false,
                             isAuthenticated = true,
                             error = null,
@@ -352,6 +375,7 @@ class AuthViewModel(
                     _state.value.copy(
                         user = authData.user,
                         entitlements = resolveUserEntitlements(authData.user, isOffline = false),
+                        family = resolveUserFamily(authData.user),
                         isLoading = false,
                         isAuthenticated = true,
                         error = null,
@@ -417,6 +441,7 @@ class AuthViewModel(
                     _state.value.copy(
                         user = authData.user,
                         entitlements = resolveUserEntitlements(authData.user, isOffline = false),
+                        family = resolveUserFamily(authData.user),
                         isLoading = false,
                         isAuthenticated = true,
                         error = null,
@@ -637,10 +662,43 @@ class AuthViewModel(
         val nextEntitlements = user.entitlements?.also {
             tokenStorage.saveCachedEntitlements(user.id.toLong(), it)
         } ?: _state.value.entitlements
+        val nextFamily = user.family?.also {
+            tokenStorage.saveCachedFamilyStatus(user.id.toLong(), it)
+        } ?: _state.value.family
         _state.value = _state.value.copy(
             user = user,
             entitlements = nextEntitlements,
+            family = nextFamily,
         )
+    }
+
+    fun updateFamilyState(
+        family: FamilyStatusResponse,
+        entitlements: Entitlements? = null,
+    ) {
+        val uid = _state.value.user?.id?.toLong() ?: tokenStorage.userId
+        if (uid > 0L) {
+            tokenStorage.saveCachedFamilyStatus(uid, family)
+            entitlements?.let { tokenStorage.saveCachedEntitlements(uid, it) }
+        }
+        _state.value = _state.value.copy(
+            family = family,
+            entitlements = entitlements ?: _state.value.entitlements,
+            user = _state.value.user?.copy(
+                family = family,
+                entitlements = entitlements ?: _state.value.user?.entitlements,
+            ),
+        )
+    }
+
+    fun refreshFamily() {
+        viewModelScope.launch {
+            try {
+                val status = apiClient.getFamilyStatus()
+                updateFamilyState(status)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun openPaywall(featureKey: String? = null) {

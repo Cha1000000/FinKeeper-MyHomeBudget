@@ -62,14 +62,17 @@ function backfillTimestampColumns(tableName) {
  *  - unique: true — у целевой таблицы есть UNIQUE по (…, column, …); перепривязка делается через
  *    UPDATE OR IGNORE, конфликтные строки (дубликаты записи оставляемой категории) затем удаляются.
  */
-function dedupeUserScopedTable(tableName, references) {
+function dedupeUserScopedTable(tableName, references, extraWhere = '') {
     if (!hasTable(tableName)) {
         return;
     }
 
+    const whereClause = extraWhere ? `WHERE ${extraWhere}` : '';
+    const andWhereClause = extraWhere ? `AND ${extraWhere}` : '';
     const groups = db.prepare(
         `SELECT user_id, name, MIN(id) AS keepId, COUNT(*) AS cnt
          FROM ${tableName}
+         ${whereClause}
          GROUP BY user_id, name
          HAVING cnt > 1`
     ).all();
@@ -81,7 +84,7 @@ function dedupeUserScopedTable(tableName, references) {
     const dedupe = db.transaction(() => {
         for (const group of groups) {
             const dupIds = db.prepare(
-                `SELECT id FROM ${tableName} WHERE user_id = ? AND name = ? AND id <> ?`
+                `SELECT id FROM ${tableName} WHERE user_id = ? AND name = ? AND id <> ? ${andWhereClause}`
             ).all(group.user_id, group.name, group.keepId).map(row => row.id);
             if (dupIds.length === 0) {
                 continue;
@@ -266,6 +269,46 @@ function ensureSchemaUpToDate() {
             FOREIGN KEY (user_id) REFERENCES users(id),
             FOREIGN KEY (code) REFERENCES promo_codes(code)
         );
+
+        CREATE TABLE IF NOT EXISTS family_groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL DEFAULT 'Семейный бюджет',
+            owner_user_id INTEGER NOT NULL UNIQUE,
+            role_permissions_json TEXT,
+            hidden_totals_mode TEXT NOT NULL DEFAULT 'exclude',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (owner_user_id) REFERENCES users(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS family_members (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            family_group_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL UNIQUE,
+            role TEXT NOT NULL DEFAULT 'member',
+            permissions_override_json TEXT,
+            personal_sharing_json TEXT,
+            joined_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (family_group_id) REFERENCES family_groups(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS family_invites (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            family_group_id INTEGER NOT NULL,
+            code TEXT NOT NULL UNIQUE,
+            role TEXT NOT NULL DEFAULT 'partner',
+            created_by_user_id INTEGER NOT NULL,
+            expires_at TEXT NOT NULL,
+            used_by_user_id INTEGER,
+            used_at TEXT,
+            revoked_at TEXT,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (family_group_id) REFERENCES family_groups(id) ON DELETE CASCADE,
+            FOREIGN KEY (created_by_user_id) REFERENCES users(id),
+            FOREIGN KEY (used_by_user_id) REFERENCES users(id)
+        );
     `);
 
     addColumnIfMissing('users', 'email', 'TEXT');
@@ -280,6 +323,40 @@ function ensureSchemaUpToDate() {
     addColumnIfMissing('user_backups', 'is_pinned', 'INTEGER NOT NULL DEFAULT 0');
     addColumnIfMissing('promo_codes', 'plan', "TEXT NOT NULL DEFAULT 'pro'");
     addColumnIfMissing('promo_codes', 'is_lifetime', 'INTEGER NOT NULL DEFAULT 0');
+
+    // Семейный доступ: авторство и уровень видимости ('family' | 'personal' | 'private')
+    addColumnIfMissing('categories', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('categories', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('income_sources', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('income_sources', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('expenses', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('expenses', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('incomes', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('incomes', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('savings_goals', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('savings_goals', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('savings_transactions', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('savings_transactions', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+
+    // Backfill author_user_id для существующих записей
+    if (hasTable('categories') && hasColumn('categories', 'author_user_id')) {
+        db.exec('UPDATE categories SET author_user_id = user_id WHERE author_user_id IS NULL');
+    }
+    if (hasTable('income_sources') && hasColumn('income_sources', 'author_user_id')) {
+        db.exec('UPDATE income_sources SET author_user_id = user_id WHERE author_user_id IS NULL');
+    }
+    if (hasTable('savings_goals') && hasColumn('savings_goals', 'author_user_id')) {
+        db.exec('UPDATE savings_goals SET author_user_id = user_id WHERE author_user_id IS NULL');
+    }
+    if (hasTable('expenses') && hasTable('months') && hasColumn('expenses', 'author_user_id')) {
+        db.exec('UPDATE expenses SET author_user_id = (SELECT user_id FROM months WHERE months.id = expenses.month_id) WHERE author_user_id IS NULL');
+    }
+    if (hasTable('incomes') && hasTable('months') && hasColumn('incomes', 'author_user_id')) {
+        db.exec('UPDATE incomes SET author_user_id = (SELECT user_id FROM months WHERE months.id = incomes.month_id) WHERE author_user_id IS NULL');
+    }
+    if (hasTable('savings_transactions') && hasTable('savings_goals') && hasColumn('savings_transactions', 'author_user_id')) {
+        db.exec('UPDATE savings_transactions SET author_user_id = (SELECT user_id FROM savings_goals WHERE savings_goals.id = savings_transactions.goal_id) WHERE author_user_id IS NULL');
+    }
 
     // Колонка используется кодом (summary, корректировки копилки), но в db_setup.js
     // её нет — без этой миграции свежая установка падает на первом же запросе к ней
@@ -368,6 +445,18 @@ function ensureSchemaUpToDate() {
 
         CREATE INDEX IF NOT EXISTS idx_auth_refresh_sessions_user_id
         ON auth_refresh_sessions(user_id);
+
+        CREATE INDEX IF NOT EXISTS idx_family_members_group_id
+        ON family_members(family_group_id);
+
+        CREATE INDEX IF NOT EXISTS idx_family_members_user_id
+        ON family_members(user_id);
+
+        CREATE INDEX IF NOT EXISTS idx_family_invites_group_id
+        ON family_invites(family_group_id);
+
+        CREATE INDEX IF NOT EXISTS idx_family_invites_code
+        ON family_invites(code);
     `);
 
     // Выдаём автору (подтверждённый email владельца) вечный Семейный PRO при старте сервера
@@ -430,19 +519,35 @@ function ensureSchemaUpToDate() {
             { table: 'budgets', column: 'category_id' },
             { table: 'auto_created_records', column: 'template_id', where: "template_type = 'category'", unique: true },
             { table: 'planned_overrides', column: 'template_id', where: "template_type = 'category'", unique: true },
-        ]);
+        ], "COALESCE(visibility, 'family') = 'family'");
         dedupeUserScopedTable('income_sources', [
             // incomes ссылается на источник по тексту (source), FK по id нет — доходы не осиротеют.
             { table: 'auto_created_records', column: 'template_id', where: "template_type = 'income_source'", unique: true },
             { table: 'planned_overrides', column: 'template_id', where: "template_type = 'income_source'", unique: true },
-        ]);
+        ], "COALESCE(visibility, 'family') = 'family'");
 
+        // Заменяем глобальный UNIQUE (user_id, name) на раздельные частичные UNIQUE-индексы,
+        // чтобы разные участники семьи могли иметь личные категории/источники с одинаковым именем
+        // без коллизии с чужими скрытыми личными категориями.
         db.exec(`
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_user_name
-            ON categories(user_id, name);
+            DROP INDEX IF EXISTS idx_categories_user_name;
+            DROP INDEX IF EXISTS idx_income_sources_user_name;
 
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_income_sources_user_name
-            ON income_sources(user_id, name);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_family_name
+            ON categories(user_id, name)
+            WHERE COALESCE(visibility, 'family') = 'family';
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_personal_name
+            ON categories(user_id, author_user_id, name)
+            WHERE visibility IN ('personal', 'private');
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_income_sources_family_name
+            ON income_sources(user_id, name)
+            WHERE COALESCE(visibility, 'family') = 'family';
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_income_sources_personal_name
+            ON income_sources(user_id, author_user_id, name)
+            WHERE visibility IN ('personal', 'private');
         `);
     } catch (error) {
         logger.error('schema_dedupe_failed', { error: error.message });

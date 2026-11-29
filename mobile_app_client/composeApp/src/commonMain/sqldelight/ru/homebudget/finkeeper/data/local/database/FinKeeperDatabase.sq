@@ -27,6 +27,9 @@ CREATE TABLE categories (
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     server_id TEXT,
     sync_status TEXT NOT NULL DEFAULT 'synced',
+    author_user_id INTEGER,
+    author_name TEXT,
+    visibility TEXT NOT NULL DEFAULT 'family',
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -44,6 +47,9 @@ CREATE TABLE income_sources (
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     server_id TEXT,
     sync_status TEXT NOT NULL DEFAULT 'synced',
+    author_user_id INTEGER,
+    author_name TEXT,
+    visibility TEXT NOT NULL DEFAULT 'family',
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -72,6 +78,9 @@ CREATE TABLE incomes (
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     server_id TEXT,
     sync_status TEXT NOT NULL DEFAULT 'synced',
+    author_user_id INTEGER,
+    author_name TEXT,
+    visibility TEXT NOT NULL DEFAULT 'family',
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (month_id) REFERENCES months(id) ON DELETE CASCADE,
     FOREIGN KEY (income_source_id) REFERENCES income_sources(id) ON DELETE CASCADE
@@ -90,6 +99,9 @@ CREATE TABLE expenses (
     server_id TEXT,
     sync_status TEXT NOT NULL DEFAULT 'synced',
     is_hidden INTEGER NOT NULL DEFAULT 0,
+    author_user_id INTEGER,
+    author_name TEXT,
+    visibility TEXT NOT NULL DEFAULT 'family',
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (month_id) REFERENCES months(id) ON DELETE CASCADE,
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
@@ -125,6 +137,9 @@ CREATE TABLE savings_goals (
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     server_id TEXT,
     sync_status TEXT NOT NULL DEFAULT 'synced',
+    author_user_id INTEGER,
+    author_name TEXT,
+    visibility TEXT NOT NULL DEFAULT 'family',
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -141,6 +156,9 @@ CREATE TABLE savings_transactions (
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     server_id TEXT,
     sync_status TEXT NOT NULL DEFAULT 'synced',
+    author_user_id INTEGER,
+    author_name TEXT,
+    visibility TEXT NOT NULL DEFAULT 'family',
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (savings_goal_id) REFERENCES savings_goals(id) ON DELETE CASCADE,
     FOREIGN KEY (month_id) REFERENCES months(id) ON DELETE SET NULL
@@ -197,10 +215,12 @@ CREATE TABLE auto_created_records (
 
 -- Indexes for performance optimization
 CREATE INDEX idx_categories_user ON categories(user_id);
-CREATE UNIQUE INDEX idx_categories_user_name ON categories(user_id, name);
+CREATE UNIQUE INDEX idx_categories_family_name ON categories(user_id, name) WHERE visibility = 'family';
+CREATE UNIQUE INDEX idx_categories_personal_name ON categories(user_id, author_user_id, name) WHERE visibility IN ('personal', 'private');
 CREATE INDEX idx_categories_type ON categories(type);
 CREATE INDEX idx_income_sources_user ON income_sources(user_id);
-CREATE UNIQUE INDEX idx_income_sources_user_name ON income_sources(user_id, name);
+CREATE UNIQUE INDEX idx_income_sources_family_name ON income_sources(user_id, name) WHERE visibility = 'family';
+CREATE UNIQUE INDEX idx_income_sources_personal_name ON income_sources(user_id, author_user_id, name) WHERE visibility IN ('personal', 'private');
 CREATE INDEX idx_months_user ON months(user_id);
 CREATE INDEX idx_incomes_month ON incomes(month_id);
 CREATE INDEX idx_incomes_user ON incomes(user_id);
@@ -237,11 +257,11 @@ DELETE FROM users WHERE id = ?;
 
 -- Category queries
 insertCategory:
-INSERT INTO categories (user_id, name, type, icon, color, sort_order, is_active, is_fixed, fixed_amount, auto_day, require_confirm, created_at, updated_at, server_id, sync_status)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO categories (user_id, name, type, icon, color, sort_order, is_active, is_fixed, fixed_amount, auto_day, require_confirm, author_user_id, author_name, visibility, created_at, updated_at, server_id, sync_status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateCategoryById:
-UPDATE categories SET name = ?, type = ?, icon = ?, color = ?, sort_order = ?, is_active = ?, is_fixed = ?, fixed_amount = ?, auto_day = ?, require_confirm = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
+UPDATE categories SET name = ?, type = ?, icon = ?, color = ?, sort_order = ?, is_active = ?, is_fixed = ?, fixed_amount = ?, auto_day = ?, require_confirm = ?, author_user_id = ?, author_name = ?, visibility = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
 
 updateCategorySyncStatus:
 UPDATE categories SET sync_status = ?, server_id = ? WHERE id = ?;
@@ -297,11 +317,11 @@ DELETE FROM categories;
 
 -- Income Source queries
 insertIncomeSource:
-INSERT INTO income_sources (user_id, name, sort_order, is_active, is_fixed, fixed_amount, auto_day, require_confirm, created_at, updated_at, server_id, sync_status)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO income_sources (user_id, name, sort_order, is_active, is_fixed, fixed_amount, auto_day, require_confirm, author_user_id, author_name, visibility, created_at, updated_at, server_id, sync_status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateIncomeSourceById:
-UPDATE income_sources SET name = ?, sort_order = ?, is_active = ?, is_fixed = ?, fixed_amount = ?, auto_day = ?, require_confirm = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
+UPDATE income_sources SET name = ?, sort_order = ?, is_active = ?, is_fixed = ?, fixed_amount = ?, auto_day = ?, require_confirm = ?, author_user_id = ?, author_name = ?, visibility = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
 
 updateIncomeSourceSyncStatus:
 UPDATE income_sources SET sync_status = ?, server_id = ? WHERE id = ?;
@@ -400,11 +420,11 @@ DELETE FROM months;
 
 -- Income queries
 insertIncome:
-INSERT INTO incomes (user_id, month_id, income_source_id, amount, description, date, created_at, updated_at, server_id, sync_status)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO incomes (user_id, month_id, income_source_id, amount, description, date, author_user_id, author_name, visibility, created_at, updated_at, server_id, sync_status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateIncomeById:
-UPDATE incomes SET month_id = ?, income_source_id = ?, amount = ?, description = ?, date = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
+UPDATE incomes SET month_id = ?, income_source_id = ?, amount = ?, description = ?, date = ?, author_user_id = ?, author_name = ?, visibility = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
 
 updateIncomeSyncStatus:
 UPDATE incomes SET sync_status = ?, server_id = ? WHERE id = ?;
@@ -450,11 +470,11 @@ DELETE FROM incomes;
 
 -- Expense queries
 insertExpense:
-INSERT INTO expenses (user_id, month_id, category_id, amount, description, date, created_at, updated_at, server_id, sync_status, is_hidden)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO expenses (user_id, month_id, category_id, amount, description, date, author_user_id, author_name, visibility, created_at, updated_at, server_id, sync_status, is_hidden)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateExpenseById:
-UPDATE expenses SET month_id = ?, category_id = ?, amount = ?, description = ?, date = ?, updated_at = ?, server_id = ?, sync_status = ?, is_hidden = ? WHERE id = ?;
+UPDATE expenses SET month_id = ?, category_id = ?, amount = ?, description = ?, date = ?, author_user_id = ?, author_name = ?, visibility = ?, updated_at = ?, server_id = ?, sync_status = ?, is_hidden = ? WHERE id = ?;
 
 updateExpenseSyncStatus:
 UPDATE expenses SET sync_status = ?, server_id = ? WHERE id = ?;
@@ -553,11 +573,11 @@ DELETE FROM budgets;
 
 -- Savings Goal queries
 insertSavingsGoal:
-INSERT INTO savings_goals (user_id, name, target_amount, current_amount, color, icon, target_date, is_achieved, created_at, updated_at, server_id, sync_status)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO savings_goals (user_id, name, target_amount, current_amount, color, icon, target_date, is_achieved, author_user_id, author_name, visibility, created_at, updated_at, server_id, sync_status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateSavingsGoalById:
-UPDATE savings_goals SET name = ?, target_amount = ?, current_amount = ?, color = ?, icon = ?, target_date = ?, is_achieved = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
+UPDATE savings_goals SET name = ?, target_amount = ?, current_amount = ?, color = ?, icon = ?, target_date = ?, is_achieved = ?, author_user_id = ?, author_name = ?, visibility = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
 
 updateSavingsGoalSyncStatus:
 UPDATE savings_goals SET sync_status = ?, server_id = ? WHERE id = ?;
@@ -597,11 +617,11 @@ DELETE FROM savings_goals;
 
 -- Savings Transaction queries
 insertSavingsTransaction:
-INSERT INTO savings_transactions (user_id, savings_goal_id, month_id, amount, type, description, date, created_at, updated_at, server_id, sync_status)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO savings_transactions (user_id, savings_goal_id, month_id, amount, type, description, date, author_user_id, author_name, visibility, created_at, updated_at, server_id, sync_status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateSavingsTransactionById:
-UPDATE savings_transactions SET savings_goal_id = ?, month_id = ?, amount = ?, type = ?, description = ?, date = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
+UPDATE savings_transactions SET savings_goal_id = ?, month_id = ?, amount = ?, type = ?, description = ?, date = ?, author_user_id = ?, author_name = ?, visibility = ?, updated_at = ?, server_id = ?, sync_status = ? WHERE id = ?;
 
 updateSavingsTransactionSyncStatus:
 UPDATE savings_transactions SET sync_status = ?, server_id = ? WHERE id = ?;

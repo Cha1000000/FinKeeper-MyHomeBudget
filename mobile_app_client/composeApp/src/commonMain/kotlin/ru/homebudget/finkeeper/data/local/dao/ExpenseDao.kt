@@ -26,7 +26,10 @@ class ExpenseDao(
         updatedAt: String,
         serverId: String? = null,
         syncStatus: String = "synced",
-        isHidden: Long = 0L
+        isHidden: Long = 0L,
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ) {
         queries.insertExpense(
             user_id = userId,
@@ -35,6 +38,9 @@ class ExpenseDao(
             amount = amount,
             description = description,
             date = date,
+            author_user_id = authorUserId,
+            author_name = authorName,
+            visibility = visibility,
             created_at = createdAt,
             updated_at = updatedAt,
             server_id = serverId,
@@ -57,7 +63,10 @@ class ExpenseDao(
         updatedAt: String,
         serverId: String? = null,
         syncStatus: String = "synced",
-        isHidden: Long = 0L
+        isHidden: Long = 0L,
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ): Long {
         return database.transactionWithResult {
             queries.insertExpense(
@@ -67,6 +76,9 @@ class ExpenseDao(
                 amount = amount,
                 description = description,
                 date = date,
+                author_user_id = authorUserId,
+                author_name = authorName,
+                visibility = visibility,
                 created_at = createdAt,
                 updated_at = updatedAt,
                 server_id = serverId,
@@ -90,7 +102,10 @@ class ExpenseDao(
         updatedAt: String,
         serverId: String? = null,
         syncStatus: String = "synced",
-        isHidden: Long
+        isHidden: Long,
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ) {
         queries.updateExpenseById(
             month_id = monthId,
@@ -98,6 +113,9 @@ class ExpenseDao(
             amount = amount,
             description = description,
             date = date,
+            author_user_id = authorUserId,
+            author_name = authorName,
+            visibility = visibility,
             updated_at = updatedAt,
             server_id = serverId,
             sync_status = syncStatus,
@@ -249,7 +267,10 @@ class ExpenseDao(
             updatedAt = entity.updated_at,
             serverId = entity.server_id,
             syncStatus = entity.sync_status,
-            isHidden = entity.is_hidden
+            isHidden = entity.is_hidden,
+            authorUserId = entity.author_user_id,
+            authorName = entity.author_name,
+            visibility = entity.visibility,
         )
     }
 }
@@ -269,5 +290,8 @@ data class Expense(
     val updatedAt: String,
     val serverId: String?,
     val syncStatus: String,
-    val isHidden: Long
+    val isHidden: Long,
+    val authorUserId: Long? = null,
+    val authorName: String? = null,
+    val visibility: String = "family",
 )

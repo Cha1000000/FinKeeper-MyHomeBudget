@@ -13,6 +13,8 @@ const logger = require('./logger');
 const { db, nowIso } = require('./db/connection');
 const { pruneIdempotencyKeys } = require('./db/helpers');
 const { getMailConfig } = require('./mailer');
+const { getFamilyMemberIds } = require('./services/familyService');
+const { getUserEntitlements } = require('./services/entitlementService');
 
 const isProduction = process.env.NODE_ENV === 'production';
 const PORT = process.env.PORT ? Number(process.env.PORT.trim()) : 3002;
@@ -102,6 +104,7 @@ const requiredHealthTables = [
     'auth_identities', 'auth_login_exchange_codes', 'auth_social_login_attempts',
     'idempotency_keys', 'deleted_records',
     'subscriptions', 'billing_transactions', 'promo_codes', 'promo_code_redemptions',
+    'family_groups', 'family_members', 'family_invites',
 ];
 
 function hasTable(tableName) {
@@ -153,19 +156,33 @@ app.get('/api/health', (req, res) => {
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
-function broadcastChange(userId, entity, action) {
+function broadcastChange(userId, entity, action, explicitTargetUserIds = null) {
+    const recipients = new Set(
+        Array.isArray(explicitTargetUserIds) && explicitTargetUserIds.length > 0
+            ? explicitTargetUserIds.map(Number)
+            : getFamilyMemberIds(userId)
+    );
+    if (userId) recipients.add(Number(userId));
     const message = JSON.stringify({ type: 'data_changed', entity, action });
     wss.clients.forEach(ws => {
-        if (ws.readyState === 1 && ws.userId === userId) {
+        if (ws.readyState === 1 && recipients.has(Number(ws.userId))) {
             ws.send(message);
         }
     });
 }
-function broadcastEntitlements(userId, entitlements) {
-    const message = JSON.stringify({ type: 'entitlement_updated', entitlements });
+function broadcastEntitlements(userId, entitlements, explicitTargetUserIds = null) {
+    const recipients = new Set(
+        Array.isArray(explicitTargetUserIds) && explicitTargetUserIds.length > 0
+            ? explicitTargetUserIds.map(Number)
+            : getFamilyMemberIds(userId)
+    );
+    if (userId) recipients.add(Number(userId));
     wss.clients.forEach(ws => {
-        if (ws.readyState === 1 && ws.userId === userId) {
-            ws.send(message);
+        if (ws.readyState === 1 && recipients.has(Number(ws.userId))) {
+            const payload = Number(ws.userId) === Number(userId) && entitlements
+                ? entitlements
+                : getUserEntitlements(ws.userId);
+            ws.send(JSON.stringify({ type: 'entitlement_updated', entitlements: payload }));
         }
     });
 }
@@ -176,11 +193,13 @@ app.set('broadcastEntitlements', broadcastEntitlements);
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/user');
 const billingRoutes = require('./routes/billing');
+const familyRoutes = require('./routes/family');
 const dataRoutes = require('./routes/data');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/user', userRoutes);
 app.use('/api/billing', billingRoutes);
+app.use('/api/family', familyRoutes);
 app.use('/api', dataRoutes);
 
 // Static Web Client

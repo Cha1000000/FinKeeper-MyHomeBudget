@@ -775,3 +775,86 @@ fun IconDevicesGlass(
         )
     }
 }
+
+/** Стеклянная иконка семейной группы (два силуэта). */
+@Composable
+fun IconFamilyGroupGlass(
+    color: Color = Color(0xFF10B981),
+    size: Dp = 20.dp,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val s = this.size.width
+        val sw = s * 0.085f
+        // Главный силуэт слева
+        drawCircle(color = color.copy(alpha = 0.22f), radius = s * 0.14f, center = Offset(s * 0.36f, s * 0.32f))
+        drawCircle(color = color, radius = s * 0.14f, center = Offset(s * 0.36f, s * 0.32f), style = Stroke(width = sw))
+        val body1 = Path().apply {
+            moveTo(s * 0.14f, s * 0.78f)
+            cubicTo(s * 0.14f, s * 0.56f, s * 0.58f, s * 0.56f, s * 0.58f, s * 0.78f)
+        }
+        drawPath(body1, color = color.copy(alpha = 0.18f))
+        drawPath(body1, color = color, style = Stroke(width = sw, cap = StrokeCap.Round))
+        // Второй силуэт справа
+        drawCircle(color = color.copy(alpha = 0.18f), radius = s * 0.11f, center = Offset(s * 0.68f, s * 0.36f))
+        drawCircle(color = color, radius = s * 0.11f, center = Offset(s * 0.68f, s * 0.36f), style = Stroke(width = sw))
+        val body2 = Path().apply {
+            moveTo(s * 0.56f, s * 0.78f)
+            cubicTo(s * 0.58f, s * 0.60f, s * 0.86f, s * 0.60f, s * 0.88f, s * 0.78f)
+        }
+        drawPath(body2, color = color, style = Stroke(width = sw, cap = StrokeCap.Round))
+    }
+}
+
+/** Стеклянный щит ролей и прав доступа. */
+@Composable
+fun IconRoleShieldGlass(
+    color: Color = Color(0xFF10B981),
+    size: Dp = 18.dp,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val s = this.size.width
+        val sw = s * 0.085f
+        val shield = Path().apply {
+            moveTo(s * 0.50f, s * 0.10f)
+            lineTo(s * 0.84f, s * 0.24f)
+            lineTo(s * 0.84f, s * 0.52f)
+            cubicTo(s * 0.84f, s * 0.72f, s * 0.68f, s * 0.84f, s * 0.50f, s * 0.90f)
+            cubicTo(s * 0.32f, s * 0.84f, s * 0.16f, s * 0.72f, s * 0.16f, s * 0.52f)
+            lineTo(s * 0.16f, s * 0.24f)
+            close()
+        }
+        drawPath(shield, color = color.copy(alpha = 0.18f))
+        drawPath(shield, color = color, style = Stroke(width = sw, join = StrokeJoin.Round))
+        val check = Path().apply {
+            moveTo(s * 0.36f, s * 0.51f)
+            lineTo(s * 0.46f, s * 0.61f)
+            lineTo(s * 0.66f, s * 0.40f)
+        }
+        drawPath(check, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/** Стеклянный глаз приватности и видимости записей. */
+@Composable
+fun IconPrivacyEyeGlass(
+    color: Color = Color(0xFF6366F1),
+    size: Dp = 18.dp,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val s = this.size.width
+        val sw = s * 0.085f
+        val eye = Path().apply {
+            moveTo(s * 0.10f, s * 0.50f)
+            cubicTo(s * 0.24f, s * 0.24f, s * 0.76f, s * 0.24f, s * 0.90f, s * 0.50f)
+            cubicTo(s * 0.76f, s * 0.76f, s * 0.24f, s * 0.76f, s * 0.10f, s * 0.50f)
+            close()
+        }
+        drawPath(eye, color = color.copy(alpha = 0.16f))
+        drawPath(eye, color = color, style = Stroke(width = sw, join = StrokeJoin.Round))
+        drawCircle(color = color.copy(alpha = 0.28f), radius = s * 0.13f, center = Offset(s * 0.50f, s * 0.50f))
+        drawCircle(color = color, radius = s * 0.13f, center = Offset(s * 0.50f, s * 0.50f), style = Stroke(width = sw))
+    }
+}

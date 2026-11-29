@@ -14,6 +14,10 @@ import ru.homebudget.finkeeper.data.analytics.AnalyticsTracker
 import ru.homebudget.finkeeper.data.analytics.NoOpAnalyticsTracker
 import ru.homebudget.finkeeper.data.model.BackupEntry
 import ru.homebudget.finkeeper.data.model.DebugTokenPreview
+import ru.homebudget.finkeeper.data.model.Entitlements
+import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
+import ru.homebudget.finkeeper.data.model.PersonalSharingSettings
+import ru.homebudget.finkeeper.data.model.RolePermissionSet
 import ru.homebudget.finkeeper.data.model.User
 import ru.homebudget.finkeeper.data.model.UserSessionEntry
 import ru.homebudget.finkeeper.data.network.NetworkMonitor
@@ -27,6 +31,7 @@ import ru.homebudget.finkeeper.util.withRetry
 
 data class SettingsState(
     val isLoading: Boolean = false,
+    val isFamilyBusy: Boolean = false,
     val isBackupsLoading: Boolean = false,
     val backupEntries: List<BackupEntry> = emptyList(),
     val maxBackups: Int = 5,
@@ -98,6 +103,20 @@ class SettingsViewModel(
                         backupEntries = response.backups,
                         maxBackups = response.maxBackups,
                     )
+            } catch (e: ApiException) {
+                if (e.statusCode == 403 && e.code == "FAMILY_OWNER_ONLY") {
+                    _state.value = _state.value.copy(
+                        isBackupsLoading = false,
+                        backupEntries = emptyList(),
+                    )
+                } else {
+                    _state.value =
+                        _state.value.copy(
+                            isBackupsLoading = false,
+                            statusMessage = e.message,
+                            statusIsError = true,
+                        )
+                }
             } catch (_: Exception) {
                 _state.value =
                     _state.value.copy(
@@ -572,6 +591,202 @@ class SettingsViewModel(
                 _state.value = _state.value.copy(
                     isLoading = false,
                     statusMessage = Strings.OPERATION_FAILED,
+                    statusIsError = true,
+                )
+            }
+        }
+    }
+
+    // ── Family Access (Веха 3) ──
+
+    fun createFamilyGroup(
+        name: String,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        val trimmed = name.trim().ifBlank { Strings.FAMILY_GROUP_NAME_DEFAULT }
+        runFamilyAction(
+            successMessage = Strings.FAMILY_CREATED_SUCCESS,
+            resetLocalCache = true,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.createFamilyGroup(trimmed)
+            res.family to null
+        }
+    }
+
+    fun joinFamilyByCode(
+        code: String,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        val trimmed = code.trim().uppercase()
+        if (trimmed.isBlank()) return
+        runFamilyAction(
+            successMessage = Strings.FAMILY_JOINED_SUCCESS,
+            resetLocalCache = true,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.joinFamilyByCode(trimmed)
+            res.family to res.entitlements
+        }
+    }
+
+    fun updateFamilySettings(
+        name: String? = null,
+        hiddenTotalsMode: String? = null,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        runFamilyAction(
+            successMessage = Strings.FAMILY_SETTINGS_SAVED,
+            resetLocalCache = true,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.updateFamilySettings(name = name, hiddenTotalsMode = hiddenTotalsMode)
+            res.family to null
+        }
+    }
+
+    fun updateFamilyRolePermissions(
+        role: String,
+        permissions: RolePermissionSet,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        runFamilyAction(
+            successMessage = Strings.FAMILY_PERMS_SAVED,
+            resetLocalCache = true,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.updateFamilyRolePermissions(role, permissions)
+            res.family to null
+        }
+    }
+
+    fun updateFamilyMemberRole(
+        memberUserId: Int,
+        role: String,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        runFamilyAction(
+            successMessage = Strings.FAMILY_MEMBER_UPDATED,
+            resetLocalCache = false,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.updateFamilyMember(memberUserId, role = role)
+            res.family to null
+        }
+    }
+
+    fun removeFamilyMember(
+        memberUserId: Int,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        runFamilyAction(
+            successMessage = Strings.FAMILY_MEMBER_REMOVED,
+            resetLocalCache = true,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.removeFamilyMember(memberUserId)
+            res.family to null
+        }
+    }
+
+    fun updateFamilyPersonalSharing(
+        sharing: PersonalSharingSettings,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        runFamilyAction(
+            successMessage = Strings.FAMILY_SHARING_SAVED,
+            resetLocalCache = false,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.updateFamilyPersonalSharing(sharing)
+            res.family to null
+        }
+    }
+
+    fun createFamilyInvite(
+        role: String,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        runFamilyAction(
+            successMessage = Strings.FAMILY_INVITE_CREATED,
+            resetLocalCache = false,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.createFamilyInvite(role)
+            res.family to null
+        }
+    }
+
+    fun revokeFamilyInvite(
+        inviteId: Int,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        runFamilyAction(
+            successMessage = Strings.FAMILY_INVITE_REVOKED,
+            resetLocalCache = false,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.revokeFamilyInvite(inviteId)
+            res.family to null
+        }
+    }
+
+    fun leaveFamilyGroup(
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        runFamilyAction(
+            successMessage = Strings.FAMILY_LEFT_SUCCESS,
+            resetLocalCache = true,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.leaveFamilyGroup()
+            res.family to res.entitlements
+        }
+    }
+
+    fun deleteFamilyGroup(
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+    ) {
+        runFamilyAction(
+            successMessage = Strings.FAMILY_DISSOLVED_SUCCESS,
+            resetLocalCache = true,
+            onUpdated = onUpdated,
+        ) {
+            val res = apiClient.deleteFamilyGroup()
+            res.family to res.entitlements
+        }
+    }
+
+    private fun runFamilyAction(
+        successMessage: String,
+        resetLocalCache: Boolean,
+        onUpdated: (FamilyStatusResponse, Entitlements?) -> Unit,
+        block: suspend () -> Pair<FamilyStatusResponse, Entitlements?>,
+    ) {
+        if (_state.value.isFamilyBusy) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isFamilyBusy = true, statusMessage = null)
+            try {
+                val (family, entitlements) = block()
+                onUpdated(family, entitlements)
+                if (resetLocalCache) {
+                    syncManager.resetSyncedCacheAndSync()
+                }
+                _state.value = _state.value.copy(
+                    isFamilyBusy = false,
+                    statusMessage = successMessage,
+                    statusIsError = false,
+                )
+            } catch (e: ApiException) {
+                _state.value = _state.value.copy(
+                    isFamilyBusy = false,
+                    statusMessage = e.message,
+                    statusIsError = true,
+                )
+            } catch (_: Exception) {
+                _state.value = _state.value.copy(
+                    isFamilyBusy = false,
+                    statusMessage = if (networkMonitor.isNetworkAvailable) Strings.OPERATION_FAILED else Strings.OFFLINE_RETRY_LATER,
                     statusIsError = true,
                 )
             }

@@ -8,6 +8,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import ru.homebudget.finkeeper.BuildConfig
 import ru.homebudget.finkeeper.data.model.Entitlements
+import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
 import ru.homebudget.finkeeper.ui.UiScale
 
 enum class AuthSessionEvent {
@@ -185,6 +186,25 @@ class TokenStorage(
         }
     }
 
+    fun saveCachedFamilyStatus(userId: Long, family: FamilyStatusResponse) {
+        if (userId <= 0L) return
+        try {
+            val encoded = entitlementsJson.encodeToString(family)
+            settings.putString("$KEY_FAMILY_PREFIX$userId", encoded)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadCachedFamilyStatus(userId: Long): FamilyStatusResponse? {
+        if (userId <= 0L) return null
+        val raw = settings.getStringOrNull("$KEY_FAMILY_PREFIX$userId") ?: return null
+        return try {
+            entitlementsJson.decodeFromString<FamilyStatusResponse>(raw)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun clear(authEvent: AuthSessionEvent? = null) {
         val prevUserId = userId
         secureTokenStorage.clear()
@@ -195,6 +215,7 @@ class TokenStorage(
         settings.remove(KEY_CUMULATIVE)
         if (prevUserId > 0L) {
             settings.remove("$KEY_ENTITLEMENTS_PREFIX$prevUserId")
+            settings.remove("$KEY_FAMILY_PREFIX$prevUserId")
         }
         authEvent?.let { _authEvents.tryEmit(it) }
     }
@@ -209,6 +230,7 @@ class TokenStorage(
         private const val KEY_EMAIL = "user_email"
         private const val KEY_CUMULATIVE = "cumulative_balance"
         private const val KEY_ENTITLEMENTS_PREFIX = "user_entitlements_"
+        private const val KEY_FAMILY_PREFIX = "user_family_"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_UI_SCALE = "ui_scale"

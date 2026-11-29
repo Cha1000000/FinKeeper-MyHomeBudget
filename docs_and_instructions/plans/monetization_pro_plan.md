@@ -135,17 +135,99 @@
 
 ---
 
-### Веха 3 — Совместный семейный доступ с ролями (`familyAccess`)
-1. **Модель данных семейного бюджета:**
-   - Таблицы `family_groups` (`id`, `owner_user_id`, `name`, `created_at`), `family_members` (`group_id`, `user_id`, `role`: `'owner' | 'partner' | 'member'`, `joined_at`), `family_invites` (`token`, `group_id`, `role`, `expires_at`).
-   - Поле `author_user_id` в `expenses`, `incomes`, `savings_transactions` (чтобы видеть, кто из членов семьи добавил запись).
-2. **Механика работы:**
-   - Когда пользователь состоит в семейной группе, запросы к месяцам/категориям/копилкам работают в контексте `effectiveBudgetOwnerId` (владельца семьи), а права проверяются по роли:
-     - `owner` — полный доступ + управление участниками, бэкапами и подпиской.
-     - `partner` — добавление, редактирование и удаление операций, категорий, лимитов и копилок.
-     - `member` (ребёнок / наблюдатель) — просмотр и добавление своих расходов без удаления чужих записей и без доступа к бэкапам/настройкам семьи.
-   - Все участники семьи (до 5 человек) автоматически получают PRO-привилегии от подписки `owner`.
-   - В списках расходов/доходов отображается аккуратный бейдж автора операции + фильтр по участникам семьи.
+### Веха 3 — Совместный семейный доступ с гибкими ролями и личным пространством (`familyAccess`)
+
+#### 3.1. Архитектура данных и схема БД (Server SQLite + KMP SQLDelight)
+1. **Таблицы семейной группы на сервере (`ensureSchemaUpToDate` + `db_setup.js`):**
+   - `family_groups`:
+     - `id INTEGER PRIMARY KEY AUTOINCREMENT`
+     - `owner_user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE`
+     - `name TEXT NOT NULL` (название семьи, например «Семья Милешко»)
+     - `hidden_totals_mode TEXT NOT NULL DEFAULT 'exclude'` (`'exclude'` — Вариант 1: считать итоги месяца/копилок только по видимым участнику записям; `'masked_row'` — Вариант 2: учитывать скрытые записи в общем балансе и отображать свёрнутой обезличенной строкой «Скрытые операции»)
+     - `role_permissions_json TEXT NOT NULL` — JSON с правами по умолчанию для ролей `partner` и `member` в этой группе (настраивает владелец `owner`)
+     - `created_at TEXT NOT NULL`, `updated_at TEXT NOT NULL`
+   - `family_members`:
+     - `id INTEGER PRIMARY KEY AUTOINCREMENT`
+     - `group_id INTEGER NOT NULL REFERENCES family_groups(id) ON DELETE CASCADE`
+     - `user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE`
+     - `role TEXT NOT NULL` (`'owner' | 'partner' | 'member'`)
+     - `permissions_override_json TEXT` (опциональное переопределение прав конкретного участника владельцем поверх настроек роли)
+     - `personal_sharing_json TEXT NOT NULL` — личные настройки **самого участника**: кому из членов семьи видны его личные категории/источники, личные доходы, личные расходы и личные копилки
+     - `joined_at TEXT NOT NULL`
+   - `family_invites`:
+     - `id INTEGER PRIMARY KEY AUTOINCREMENT`
+     - `group_id INTEGER NOT NULL REFERENCES family_groups(id) ON DELETE CASCADE`
+     - `code TEXT NOT NULL UNIQUE` (короткий читаемый код вида `FAM-7K4M-92`)
+     - `role TEXT NOT NULL DEFAULT 'partner'` (`'partner' | 'member'`)
+     - `created_by_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+     - `expires_at TEXT NOT NULL` (срок действия 7 дней)
+     - `max_uses INTEGER NOT NULL DEFAULT 1`, `used_count INTEGER NOT NULL DEFAULT 0`
+     - `created_at TEXT NOT NULL`
+
+2. **Атрибуция автора и уровень видимости записей (`author_user_id` + `visibility`):**
+   - В таблицах `expenses`, `incomes`, `savings_goals`, `savings_transactions`, `categories`, `income_sources` добавляются колонки:
+     - `author_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL` (кто создал запись/категорию/копилку; для старых записей бэкфиллится `user_id`)
+     - `visibility TEXT NOT NULL DEFAULT 'family'` (`'family'` — общая семейная запись, видна по правилам группы; `'personal'` — личная запись участника, видна автору + тем членам семьи, которым автор открыл доступ в `personal_sharing_json`; `'private'` — строго только автор)
+   - В KMP (`mobile_app_client/`):
+     - Обновление `.sq`-схем (`Expense.sq`, `Income.sq`, `Category.sq`, `IncomeSource.sq`, `SavingsGoal.sq`, `SavingsTransaction.sq`) + **обязательные ручные `ALTER TABLE` миграции в `DatabaseProvider`** для `author_user_id`, `author_name` и `visibility`, чтобы не ломать базы существующих пользователей.
+
+---
+
+#### 3.2. Двухсторонняя система прав и приватности
+
+##### Уровень А. Настройки семейной группы (управляет только Владелец `owner`)
+1. **Настройка прав ролей `Партнёр (partner)` и `Участник (member)` (с возможностью переопределить для конкретного участника):**
+   - **Видимость общих разделов:**
+     - `expensesView`: `'all' | 'own' | 'none'` (по умолч.: `partner = 'all'`, `member = 'all'`)
+     - `incomesView`: `'all' | 'own' | 'none'` (по умолч.: `partner = 'all'`, `member = 'none'`)
+     - `savingsView`: `true | false` — видеть общие копилки и плашку «Всего активов» (по умолч.: `partner = true`, `member = false`)
+   - **Права на операции и структуру:**
+     - `canAddExpenses`: `true | false` (по умолч.: `partner = true`, `member = true`)
+     - `canAddIncomes`: `true | false` (по умолч.: `partner = true`, `member = false`)
+     - `editDeleteScope`: `'all' | 'own' | 'none'` — какие записи можно редактировать и удалять (по умолч.: `partner = 'all'`, `member = 'own'`)
+     - `canManageCategoriesAndBudgets`: `true | false` — создание/правка общих категорий, источников и месячных лимитов (по умолч.: `partner = true`, `member = false`)
+     - `canManageSavingsAndPlanned`: `true | false` — управление общими копилками и плановыми платежами (по умолч.: `partner = true`, `member = false`)
+2. **Настройка режима подсчёта итогов при скрытых/личных записях (`hidden_totals_mode`):**
+   - **Вариант 1 (`'exclude'` — «Не включать в общие итоги для тех, от кого запись скрыта»):** карточки «Доходы», «Расходы», «Доступный остаток», «Копилки» и графики для каждого участника рассчитываются строго по видимым ему записям (арифметика списка и карточек всегда сходится 1-в-1).
+   - **Вариант 2 (`'masked_row'` — «Учитывать в общем балансе свёрнутой строкой»):** общий баланс сходится у всех до рубля, а скрытые операции выводятся одной обезличенной агрегированной строкой `Скрытые операции (Имя): X ₽` без категорий и комментариев.
+
+##### Уровень Б. Блок «Мои личные финансы и видимость для семьи» (доступен КАЖДОМУ участнику семьи в его Настройках)
+Каждый член семьи (`owner`, `partner`, `member`) может создавать свои **личные категории/источники**, **личные доходы**, **личные расходы** и **личные копилки** и в своих Настройках задавать, кто из остальных членов семьи их видит (`personal_sharing_json`):
+1. **Мои личные категории и источники доходов** (`categories`): `'none'` (только я) | `'selected'` (`allowedUserIds: number[]`) | `'all'` (вся семья).
+2. **Мои личные доходы** (`incomes`): `'none'` | `'selected'` (`allowedUserIds`) | `'all'`.
+3. **Мои личные расходы** (`expenses`): `'none'` | `'selected'` (`allowedUserIds`) | `'all'`.
+4. **Мои личные копилки** (`savings`): `'none'` | `'selected'` (`allowedUserIds`) | `'all'`.
+- *Правило наследования:* если операция добавляется в **личную** категорию или личный источник дохода, её переключатель видимости автоматически ставится в `Личная (personal)` по умолчанию (но автор всегда может переключить конкретную запись в `Семейная (family)` или `Строго только я (private)`).
+- *Сохранение личного бюджета до/после семьи:* личные данные пользователя, созданные до вступления в семью, не удаляются — при выходе из семейной группы пользователь сразу возвращается к своему личному бюджету.
+
+---
+
+#### 3.3. Пошаговый план реализации Вехи 3
+
+1. **Шаг 1 — Серверное ядро (`server/`):**
+   - Миграции таблиц `family_groups`, `family_members`, `family_invites` и колонок `author_user_id`, `visibility` в `connection.js` и `db_setup.js`.
+   - Сервис `server/services/familyService.js`:
+     - `resolveFamilyContext(userId)` (возвращает `budgetOwnerId`, роль, эффективные права участника, список членов семьи и правила `personal_sharing_json`).
+     - Функция фильтрации `canUserSeeEntity(context, entityType, record)` и `canUserMutateEntity(context, entityType, record, action)`.
+     - Расчёт итогов в दोनों режимах `hidden_totals_mode` (`'exclude'` и `'masked_row'`).
+   - Интеграция в `entitlementService.js` (автонаследование `Семейный PRO` всеми участниками семьи до 5 человек от подписки `owner`).
+   - Роутер `server/routes/family.js` (`/api/family`: `GET /status`, `POST /create`, `PUT /settings`, `PUT /role-permissions`, `PUT /personal-sharing`, `POST /invites`, `DELETE /invites/:id`, `POST /join`, `PUT /members/:userId`, `DELETE /members/:userId`, `POST /leave`, `DELETE /group`).
+   - Интеграция контекста семьи, фильтрации видимости и проверки прав во все роуты `server/routes/data.js` (`months`, `categories`, `income_sources`, `expenses`, `incomes`, `budgets`, `savings`, `planned`, `analytics`, `export`) + рассылка WebSocket всем членам семьи.
+   - Интеграционные тесты `server/test/monetization-m3-family.test.js` (создание семьи, инвайты, наследование PRO, матрица прав `partner`/`member`, личные категории/доходы/расходы/копилки и `personal_sharing_json`, оба режима `exclude` и `masked_row`, выход из семьи).
+
+2. **Шаг 2 — Web-клиент (`client/`):**
+   - Раздел **«Семейный доступ»** в `Settings.tsx`:
+     - Создание семьи / вступление по коду `FAM-XXXX-XX`, список участников, инвайты, смена ролей и исключение.
+     - Панель владельца: настройка прав ролей `Партнёр` / `Участник` и переключатель режима подсчёта скрытых записей (`Исключать из видимых итогов` / `Свёрнутая строка`).
+     - Панель каждого участника: **«Мои личные финансы и видимость для семьи»** (4 настройки: личные категории/источники, личные доходы, личные расходы, личные копилки с чекбоксами участников).
+   - Переключатель видимости (`Семейная` / `Личная` / `Только я`) при создании и редактировании категорий, источников доходов, расходов, доходов и копилок.
+   - Бейджи автора и видимости + фильтр (`Все доступные` / `Общие` / `Мои личные` / по участникам) на экранах «Месяц», «Категории» и «Копилки», плюс скрытие недоступных разделов и кнопок по правам роли.
+
+3. **Шаг 3 — KMP-клиент (`mobile_app_client/` — Android / Desktop / iOS):**
+   - Миграции SQLDelight `.sq` + `DatabaseProvider` (`author_user_id`, `author_name`, `visibility`).
+   - Модели, `ApiClient`, `SyncManager` и `WebSocketService` для семейного контекста и прав.
+   - UI в `SettingsScreen.kt` (карточка «Семейный доступ», матрица прав ролей для владельца, блок «Мои личные финансы и видимость для семьи» с 4 пунктами для каждого участника, диалоги создания/вступления по коду).
+   - Переключатель `Семейная / Личная / Только я` в диалогах категорий, операций и копилок + бейджи авторов и фильтры на `MonthViewScreen`, `CategoriesScreen`, `SavingsScreen` и `DashboardScreen`.
 
 ---
 

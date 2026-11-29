@@ -59,6 +59,9 @@ class CategoryRepository(
                             fixedAmount = local.fixedAmount?.let { it.toDouble() / 100.0 },
                             autoDay = local.autoDay?.toInt(),
                             requireConfirm = local.requireConfirm.toInt(),
+                            authorUserId = local.authorUserId?.toInt(),
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                     }
 
@@ -90,6 +93,9 @@ class CategoryRepository(
                             fixedAmount = local.fixedAmount?.let { it.toDouble() / 100.0 },
                             autoDay = local.autoDay?.toInt(),
                             requireConfirm = local.requireConfirm.toInt(),
+                            authorUserId = local.authorUserId?.toInt(),
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                     }
 
@@ -129,6 +135,9 @@ class CategoryRepository(
                             fixedAmount = local.fixedAmount?.let { it.toDouble() / 100.0 },
                             autoDay = local.autoDay?.toInt(),
                             requireConfirm = local.requireConfirm.toInt(),
+                            authorUserId = local.authorUserId?.toInt(),
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                     }
 
@@ -178,6 +187,7 @@ class CategoryRepository(
         fixedAmount: Double? = null,
         autoDay: Int? = null,
         requireConfirm: Boolean = false,
+        visibility: String = "family",
     ): Result<RemoteCategory> =
         withContext(Dispatchers.Default) {
             try {
@@ -185,10 +195,16 @@ class CategoryRepository(
                 if (name.isEmpty()) return@withContext Result.error(BlankNameException())
                 if (name == SAVINGS_EXPENSE_CATEGORY_NAME) return@withContext Result.error(ReservedNameException(name))
 
-                val existingByName = categoryDao.getByName(userId, name)
+                val authorId = currentUserId.takeIf { it > 0L } ?: userId
+                val authorName = tokenStorage.username
+                val existingByName = categoryDao.getAllByName(userId, name).firstOrNull { existing ->
+                    if (visibility == "family") {
+                        existing.visibility == "family"
+                    } else {
+                        existing.visibility != "family" && (existing.authorUserId == null || existing.authorUserId == authorId)
+                    }
+                }
                 if (existingByName != null && existingByName.isActive == 0L) {
-                    // Удалённая категория с тем же именем: восстанавливаем её вместе с историей
-                    // расходов (так же поступает сервер, имена у него уникальны)
                     val maxSortOrder = categoryDao.getMaxSortOrder(userId) ?: 0L
                     categoryDao.update(
                         id = existingByName.id,
@@ -205,6 +221,9 @@ class CategoryRepository(
                         updatedAt = Clock.System.now().toString(),
                         serverId = existingByName.serverId,
                         syncStatus = SyncStatus.PENDING.value,
+                        authorUserId = existingByName.authorUserId ?: authorId,
+                        authorName = existingByName.authorName ?: authorName,
+                        visibility = visibility,
                     )
                     syncManager.enqueueSync(
                         userId = currentUserId,
@@ -228,6 +247,9 @@ class CategoryRepository(
                         fixedAmount = restored.fixedAmount?.let { it.toDouble() / 100.0 },
                         autoDay = restored.autoDay?.toInt(),
                         requireConfirm = restored.requireConfirm.toInt(),
+                        authorUserId = restored.authorUserId?.toInt(),
+                        authorName = restored.authorName,
+                        visibility = restored.visibility,
                     )
                     return@withContext Result.success(result)
                 }
@@ -252,6 +274,9 @@ class CategoryRepository(
                         updatedAt = now,
                         serverId = null,
                         syncStatus = SyncStatus.PENDING.value,
+                        authorUserId = authorId,
+                        authorName = authorName,
+                        visibility = visibility,
                     )
 
                 val localCategory = categoryDao.getById(localId)!!
@@ -263,6 +288,9 @@ class CategoryRepository(
                         name = localCategory.name,
                         sortOrder = localCategory.sortOrder.toInt(),
                         isActive = localCategory.isActive.toInt(),
+                        authorUserId = localCategory.authorUserId?.toInt(),
+                        authorName = localCategory.authorName,
+                        visibility = localCategory.visibility,
                     )
 
                 // Добавляем операцию в очередь синхронизации
@@ -295,18 +323,25 @@ class CategoryRepository(
         fixedAmount: Double? = null,
         autoDay: Int? = null,
         requireConfirm: Boolean? = null,
+        visibility: String? = null,
     ): Result<Unit> =
         withContext(Dispatchers.Default) {
             try {
                 val existing = categoryDao.getById(id) ?: return@withContext Result.error(Exception("Category not found"))
                 val now = Clock.System.now().toString()
                 val newName = name?.trim() ?: existing.name
-                if (newName != existing.name) {
+                val newVisibility = visibility ?: existing.visibility
+                if (newName != existing.name || newVisibility != existing.visibility) {
                     if (newName.isEmpty()) return@withContext Result.error(BlankNameException())
                     if (newName == SAVINGS_EXPENSE_CATEGORY_NAME) return@withContext Result.error(ReservedNameException(newName))
-                    // Сервер хранит имена уникальными (вместе с удалёнными) и отклонит переименование
-                    val sameName = categoryDao.getByName(existing.userId, newName)
-                    if (sameName != null && sameName.id != id) return@withContext Result.error(DuplicateNameException(newName))
+                    val sameName = categoryDao.getAllByName(existing.userId, newName).firstOrNull { candidate ->
+                        candidate.id != id && if (newVisibility == "family") {
+                            candidate.visibility == "family"
+                        } else {
+                            candidate.visibility != "family" && candidate.authorUserId == existing.authorUserId
+                        }
+                    }
+                    if (sameName != null) return@withContext Result.error(DuplicateNameException(newName))
                 }
 
                 val newIsFixed = when (isFixed) {
@@ -340,6 +375,9 @@ class CategoryRepository(
                     updatedAt = now,
                     serverId = existing.serverId,
                     syncStatus = SyncStatus.PENDING.value,
+                    authorUserId = existing.authorUserId,
+                    authorName = existing.authorName,
+                    visibility = newVisibility,
                 )
 
                 // Добавляем операцию в очередь синхронизации
@@ -411,11 +449,20 @@ class CategoryRepository(
                             updatedAt = remote.updatedAt ?: existing.updatedAt,
                             serverId = remote.id.toString(),
                             syncStatus = SyncStatus.SYNCED.value,
+                            authorUserId = remote.authorUserId?.toLong(),
+                            authorName = remote.authorName,
+                            visibility = remote.visibility,
                         )
                     } else {
                         val remoteCreatedAt = remote.createdAt ?: remote.updatedAt ?: Clock.System.now().toString()
                         val remoteUpdatedAt = remote.updatedAt ?: remote.createdAt ?: remoteCreatedAt
-                        val byName = categoryDao.getByName(userId, remote.name)
+                        val byName = categoryDao.getAllByName(userId, remote.name).firstOrNull { candidate ->
+                            if (remote.visibility == "family") {
+                                candidate.visibility == "family"
+                            } else {
+                                candidate.visibility != "family" && candidate.authorUserId == remote.authorUserId?.toLong()
+                            }
+                        }
                         if (byName != null) {
                             categoryDao.update(
                                 id = byName.id,
@@ -432,6 +479,9 @@ class CategoryRepository(
                                 updatedAt = remoteUpdatedAt,
                                 serverId = remote.id.toString(),
                                 syncStatus = SyncStatus.SYNCED.value,
+                                authorUserId = remote.authorUserId?.toLong(),
+                                authorName = remote.authorName,
+                                visibility = remote.visibility,
                             )
                         } else {
                             categoryDao.insert(
@@ -450,6 +500,9 @@ class CategoryRepository(
                                 updatedAt = remoteUpdatedAt,
                                 serverId = remote.id.toString(),
                                 syncStatus = SyncStatus.SYNCED.value,
+                                authorUserId = remote.authorUserId?.toLong(),
+                                authorName = remote.authorName,
+                                visibility = remote.visibility,
                             )
                         }
                     }

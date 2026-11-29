@@ -54,6 +54,9 @@ class ExpenseRepository(
                             comment = local.description,
                             date = local.date,
                             categoryName = null,
+                            authorUserId = local.authorUserId?.toInt(),
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                     }
 
@@ -83,6 +86,9 @@ class ExpenseRepository(
                             comment = local.description,
                             date = local.date,
                             categoryName = null,
+                            authorUserId = local.authorUserId?.toInt(),
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                     }
 
@@ -104,11 +110,14 @@ class ExpenseRepository(
         amount: Double,
         description: String? = null,
         date: String,
+        visibility: String = "family",
     ): Result<RemoteExpense> =
         withContext(Dispatchers.Default) {
             println("[EXPENSE] createExpense START: userId=$userId, monthId=$monthId, categoryId=$categoryId, amount=$amount")
             try {
                 val now = Clock.System.now().toString()
+                val authorId = currentUserId.takeIf { it > 0L } ?: userId
+                val authorName = tokenStorage.username
                 val localId =
                     expenseDao.insertAndReturn(
                         userId = userId,
@@ -122,6 +131,9 @@ class ExpenseRepository(
                         serverId = null,
                         syncStatus = SyncStatus.PENDING.value,
                         isHidden = 0L,
+                        authorUserId = authorId,
+                        authorName = authorName,
+                        visibility = visibility,
                     )
 
                 val localExpense = expenseDao.getById(localId)!!
@@ -142,6 +154,9 @@ class ExpenseRepository(
                         comment = localExpense.description,
                         date = localExpense.date,
                         categoryName = null,
+                        authorUserId = localExpense.authorUserId?.toInt(),
+                        authorName = localExpense.authorName,
+                        visibility = localExpense.visibility,
                     )
 
                 Result.success(result)
@@ -164,6 +179,7 @@ class ExpenseRepository(
         // true — выставить description ровно как передано (null = очистить);
         // false — не трогать комментарий (обновление только суммы)
         updateDescription: Boolean = false,
+        visibility: String? = null,
     ): Result<Unit> =
         withContext(Dispatchers.Default) {
             try {
@@ -181,6 +197,9 @@ class ExpenseRepository(
                     serverId = existing.serverId,
                     syncStatus = SyncStatus.PENDING.value,
                     isHidden = existing.isHidden,
+                    authorUserId = existing.authorUserId,
+                    authorName = existing.authorName,
+                    visibility = visibility ?: existing.visibility,
                 )
 
                 // Добавляем операцию в очередь синхронизации
@@ -252,7 +271,7 @@ class ExpenseRepository(
                     val remoteExpenses = apiClient.getExpenses(serverMonthId)
 
                     // Предзагрузка категорий для резолва серверного categoryId → локальный
-                    val allCategories = categoryDao.getAllByUser(userId)
+                    val allCategories = categoryDao.getAllByUser(userId).toMutableList()
 
                     // Получаем serverId записей, ожидающих удаления на сервере
                     val pendingDeleteServerIds = syncManager.getPendingDeleteServerIds(EntityType.EXPENSE.value)
@@ -276,8 +295,36 @@ class ExpenseRepository(
                         }
 
                         // remote.categoryId — серверный ID, находим локальный
-                        val localCategory = allCategories
+                        var localCategory = allCategories
                             .find { it.serverId == remote.categoryId.toString() }
+
+                        // В семейном режиме участник может видеть расшаренный личный расход другого
+                        // участника, чья личная категория скрыта политикой personalSharing.categories.
+                        // Создаём локальную неактивную категорию-заглушку (isActive = 0), чтобы не
+                        // нарушать FK и показать расход в Месяце, не добавляя категорию в списки выбора.
+                        if (localCategory == null && !remote.categoryName.isNullOrBlank()) {
+                            val now = Clock.System.now().toString()
+                            val placeholderId = categoryDao.insertAndReturn(
+                                userId = userId,
+                                name = remote.categoryName,
+                                type = "expense",
+                                icon = null,
+                                color = null,
+                                sortOrder = 9999L,
+                                isActive = 0L,
+                                createdAt = now,
+                                updatedAt = now,
+                                serverId = remote.categoryId.toString(),
+                                syncStatus = SyncStatus.SYNCED.value,
+                                authorUserId = remote.authorUserId?.toLong(),
+                                authorName = remote.authorName,
+                                visibility = remote.visibility,
+                            )
+                            categoryDao.getById(placeholderId)?.let { created ->
+                                allCategories.add(created)
+                                localCategory = created
+                            }
+                        }
 
                         // Неизменённую запись пропускаем, только если она ссылается на верную
                         // категорию: раньше удалённая категория пересоздавалась под новым id,
@@ -310,6 +357,9 @@ class ExpenseRepository(
                                 serverId = remote.id.toString(),
                                 syncStatus = SyncStatus.SYNCED.value,
                                 isHidden = existing.isHidden,
+                                authorUserId = remote.authorUserId?.toLong(),
+                                authorName = remote.authorName,
+                                visibility = remote.visibility,
                             )
                         } else {
                             val remoteCreatedAt = remote.createdAt ?: remote.updatedAt ?: Clock.System.now().toString()
@@ -326,6 +376,9 @@ class ExpenseRepository(
                                 serverId = remote.id.toString(),
                                 syncStatus = SyncStatus.SYNCED.value,
                                 isHidden = 0L,
+                                authorUserId = remote.authorUserId?.toLong(),
+                                authorName = remote.authorName,
+                                visibility = remote.visibility,
                             )
                         }
                     }

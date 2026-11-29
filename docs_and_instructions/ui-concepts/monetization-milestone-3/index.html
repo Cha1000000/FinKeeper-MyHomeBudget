@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FinKeeper24 — UI-концепт Вехи 3: Семейный доступ, гибкие роли и личные финансы</title>
+    <style>
+        :root {
+            --bg: #0b1120;
+            --surface: rgba(17, 24, 39, 0.88);
+            --surface-soft: rgba(30, 41, 59, 0.62);
+            --border: rgba(148, 163, 184, 0.18);
+            --emerald: #10b981;
+            --amber: #f59e0b;
+            --sky: #38bdf8;
+            --violet: #a78bfa;
+            --rose: #f43f5e;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background:
+                radial-gradient(circle at 12% 10%, rgba(16, 185, 129, 0.14), transparent 36%),
+                radial-gradient(circle at 88% 85%, rgba(56, 189, 248, 0.12), transparent 40%),
+                var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 24px 16px 64px;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .topbar {
+            display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+            gap: 16px; margin-bottom: 22px; padding: 18px 22px; border-radius: 22px;
+            background: var(--surface); border: 1px solid var(--border); backdrop-filter: blur(14px);
+        }
+        .title-wrap { display: flex; align-items: center; gap: 12px; }
+        .logo-box {
+            width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+            background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.36);
+        }
+        h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
+        .subtitle { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+        .role-tabs {
+            display: inline-flex; gap: 6px; padding: 5px; border-radius: 16px;
+            background: rgba(15, 23, 42, 0.78); border: 1px solid var(--border); flex-wrap: wrap;
+        }
+        .tab-btn {
+            border: none; cursor: pointer; font-weight: 700; font-size: 12px;
+            padding: 8px 14px; border-radius: 12px; background: transparent; color: var(--muted); transition: all .15s;
+        }
+        .tab-btn.active { background: var(--emerald); color: #fff; }
+        .grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: start; }
+        @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+        .stack { display: flex; flex-direction: column; gap: 20px; }
+        .card {
+            background: var(--surface); border: 1px solid var(--border); border-radius: 24px;
+            padding: 22px; backdrop-filter: blur(14px); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3);
+        }
+        .card-header {
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 12px; margin-bottom: 14px; flex-wrap: wrap;
+        }
+        .card-title-row { display: flex; align-items: center; gap: 10px; }
+        .card h2 { margin: 0; font-size: 16px; font-weight: 800; }
+        .card-desc { margin: 0 0 14px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+        .pill {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+            border: 1px solid transparent; white-space: nowrap;
+        }
+        .pill-emerald { background: rgba(16, 185, 129, 0.16); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+        .pill-sky { background: rgba(56, 189, 248, 0.16); color: #38bdf8; border-color: rgba(56, 189, 248, 0.35); }
+        .pill-amber { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.35); }
+        .pill-violet { background: rgba(167, 139, 250, 0.16); color: #c4b5fd; border-color: rgba(167, 139, 250, 0.35); }
+        .member-list { display: flex; flex-direction: column; gap: 10px; }
+        .member-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            padding: 12px 14px; border-radius: 16px; background: var(--surface-soft); border: 1px solid var(--border);
+        }
+        .member-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .avatar {
+            width: 36px; height: 36px; border-radius: 11px;
+            display: grid; place-items: center; font-weight: 800; font-size: 14px; flex-shrink: 0;
+        }
+        .member-name { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .member-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+        .member-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .btn {
+            border: none; cursor: pointer; font-weight: 700; font-size: 12.5px;
+            padding: 9px 14px; border-radius: 13px; transition: opacity .15s;
+            display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+        }
+        .btn:hover { opacity: 0.92; }
+        .btn-primary { background: linear-gradient(135deg, #10b981, #059669); color: #fff; }
+        .btn-soft { background: rgba(148, 163, 184, 0.14); color: var(--text); border: 1px solid var(--border); }
+        .btn-danger { background: rgba(244, 63, 94, 0.16); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.38); padding: 6px 11px; font-size: 11.5px; }
+        .select-role {
+            background: rgba(15, 23, 42, 0.9); color: var(--text);
+            border: 1px solid var(--border); border-radius: 10px;
+            padding: 6px 10px; font-size: 12px; font-weight: 600;
+        }
+        .perm-table { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+        .perm-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            padding: 10px 12px; border-radius: 14px; background: var(--surface-soft); border: 1px solid var(--border);
+            flex-wrap: wrap;
+        }
+        .perm-label { font-size: 12.5px; font-weight: 600; }
+        .perm-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+        .sharing-item {
+            padding: 12px 14px; border-radius: 15px; background: var(--surface-soft); border: 1px solid var(--border);
+            margin-bottom: 10px;
+        }
+        .sharing-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .member-checks { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        .check-pill {
+            display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+            border-radius: 10px; font-size: 11.5px; font-weight: 600;
+            background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); cursor: pointer;
+        }
+        .check-pill input { accent-color: var(--emerald); margin: 0; }
+        .filter-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+        .filter-chip {
+            border: 1px solid var(--border); background: var(--surface-soft);
+            color: var(--muted); padding: 6px 11px; border-radius: 999px;
+            font-size: 11.5px; font-weight: 700; cursor: pointer;
+        }
+        .filter-chip.active { background: rgba(16, 185, 129, 0.18); color: #34d399; border-color: rgba(16, 185, 129, 0.45); }
+        .tx-list { display: flex; flex-direction: column; gap: 9px; }
+        .tx-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            padding: 11px 14px; border-radius: 15px; background: var(--surface-soft); border: 1px solid var(--border);
+        }
+        .tx-title { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+        .tx-sub { display: flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
+        .tx-amount { font-weight: 800; font-size: 14.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .tx-amount.exp { color: #fb7185; }
+        .note-banner {
+            margin-top: 12px; padding: 11px 13px; border-radius: 14px;
+            background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25);
+            font-size: 12px; line-height: 1.5; color: #bae6fd;
+        }
+        .scope-selector {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px;
+        }
+        .scope-option {
+            padding: 10px; border-radius: 13px; border: 1px solid var(--border);
+            background: rgba(15, 23, 42, 0.65); cursor: pointer; text-align: center;
+        }
+        .scope-option.active { border-color: var(--emerald); background: rgba(16, 185, 129, 0.15); }
+        .scope-option strong { display: block; font-size: 12px; }
+        .scope-option span { font-size: 10.5px; color: var(--muted); }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="topbar">
+        <div class="title-wrap">
+            <div class="logo-box">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <circle cx="9" cy="8" r="3.2" stroke="#34d399" stroke-width="1.8" fill="rgba(16,185,129,0.2)"/>
+                    <path d="M3.5 18.5c.6-3.2 2.8-4.8 5.5-4.8s4.9 1.6 5.5 4.8" stroke="#34d399" stroke-width="1.8" stroke-linecap="round"/>
+                    <circle cx="16.5" cy="9.2" r="2.5" stroke="#fbbf24" stroke-width="1.7" fill="rgba(245,158,11,0.2)"/>
+                    <path d="M14.2 18.5c.4-2.3 1.8-3.6 3.8-3.6 1.6 0 2.7.9 3.2 2.6" stroke="#fbbf24" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <div>
+                <h1>Веха 3 — Семейный доступ, гибкие права ролей и личное пространство</h1>
+                <p class="subtitle">1) Настройки семьи у Владельца · 2) «Мои личные финансы» у каждого участника · 3) Фильтры и приватность записей</p>
+            </div>
+        </div>
+        <div class="role-tabs" id="roleTabs">
+            <button class="tab-btn active" data-role="owner">Взгляд Владельца (Владимир)</button>
+            <button class="tab-btn" data-role="partner">Взгляд Партнёра (Алина)</button>
+            <button class="tab-btn" data-role="member">Взгляд Участника (Олег)</button>
+        </div>
+    </div>
+
+    <div class="grid">
+        <!-- Левая колонка: Настройки -->
+        <div class="stack">
+            <!-- Карточка 1: Состав семьи и общие настройки группы (управляет Владелец) -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title-row">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                            <path d="M12 3l7 4v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V7l7-4z" stroke="#10b981" stroke-width="1.8" fill="rgba(16,185,129,0.16)"/>
+                        </svg>
+                        <h2>Семейная группа «Милешко»</h2>
+                    </div>
+                    <span class="pill pill-emerald">3 / 5 участников · PRO активен</span>
+                </div>
+
+                <div class="member-list">
+                    <div class="member-row">
+                        <div class="member-left">
+                            <div class="avatar" style="background: rgba(16,185,129,0.2); color: #34d399;">В</div>
+                            <div>
+                                <div class="member-name">Владимир <span class="pill pill-emerald">Владелец</span></div>
+                                <div class="member-meta">Полный доступ, управление группой, бэкапами и подпиской</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="member-row">
+                        <div class="member-left">
+                            <div class="avatar" style="background: rgba(56,189,248,0.2); color: #38bdf8;">А</div>
+                            <div>
+                                <div class="member-name">Алина <span class="pill pill-sky">Партнёр</span></div>
+                                <div class="member-meta">Общий бюджет + свои личные копилки и категории</div>
+                            </div>
+                        </div>
+                        <div class="member-actions owner-only">
+                            <select class="select-role"><option selected>Партнёр</option><option>Участник</option></select>
+                            <button class="btn btn-danger">Исключить</button>
+                        </div>
+                    </div>
+                    <div class="member-row">
+                        <div class="member-left">
+                            <div class="avatar" style="background: rgba(245,158,11,0.2); color: #fbbf24;">О</div>
+                            <div>
+                                <div class="member-name">Олег <span class="pill pill-amber">Участник</span></div>
+                                <div class="member-meta">Общие расходы + свои личные расходы и копилка</div>
+                            </div>
+                        </div>
+                        <div class="member-actions owner-only">
+                            <select class="select-role"><option>Партнёр</option><option selected>Участник</option></select>
+                            <button class="btn btn-danger">Исключить</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Блок настройки прав ролей (только у Владельца) -->
+                <div class="owner-only" style="margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border);">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                        <strong style="font-size:13.5px;">Настройка прав ролей в общем бюджете</strong>
+                        <select class="select-role" id="editRoleTarget">
+                            <option value="partner">Настраиваем роль: Партнёр</option>
+                            <option value="member" selected>Настраиваем роль: Участник</option>
+                        </select>
+                    </div>
+
+                    <div class="perm-table">
+                        <div class="perm-row">
+                            <div>
+                                <div class="perm-label">Видимость общих Расходов и лимитов</div>
+                                <div class="perm-sub">Какие семейные расходы видит эта роль</div>
+                            </div>
+                            <select class="select-role"><option selected>Все общие расходы</option><option>Только свои</option><option>Скрыто</option></select>
+                        </div>
+                        <div class="perm-row">
+                            <div>
+                                <div class="perm-label">Видимость общих Доходов</div>
+                                <div class="perm-sub">Зарплаты, премии и семейные поступления</div>
+                            </div>
+                            <select class="select-role"><option>Все общие доходы</option><option>Только свои</option><option selected>Скрыто (не видит доходы)</option></select>
+                        </div>
+                        <div class="perm-row">
+                            <div>
+                                <div class="perm-label">Видимость общих Копилок и «Всего активов»</div>
+                                <div class="perm-sub">Семейные накопления (личные копилки участника доступны ему всегда)</div>
+                            </div>
+                            <select class="select-role"><option>Видны</option><option selected>Скрыты</option></select>
+                        </div>
+                        <div class="perm-row">
+                            <div>
+                                <div class="perm-label">Редактирование и удаление записей</div>
+                                <div class="perm-sub">Защита от случайного удаления чужих трат</div>
+                            </div>
+                            <select class="select-role"><option>Любые видимые</option><option selected>Только свои записи</option><option>Только просмотр</option></select>
+                        </div>
+                        <div class="perm-row">
+                            <div>
+                                <div class="perm-label">Как считать итоги месяца при скрытых/личных записях</div>
+                                <div class="perm-sub">Оба режима на выбор владельца семьи</div>
+                            </div>
+                            <select class="select-role" id="totalsModeSelect">
+                                <option value="exclude" selected>Вариант 1: Исключать из видимых итогов (полная приватность)</option>
+                                <option value="masked">Вариант 2: Учитывать в балансе свёрнутой строкой «Скрытые операции»</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Карточка 2: «Мои личные финансы и видимость для семьи» (есть у КАЖДОГО участника!) -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title-row">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                            <rect x="4" y="10" width="16" height="10" rx="3" stroke="#a78bfa" stroke-width="1.8" fill="rgba(167,139,250,0.16)"/>
+                            <path d="M8 10V7a4 4 0 018 0v3" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round"/>
+                        </svg>
+                        <h2 id="personalCardTitle">Мои личные финансы и видимость для семьи (Владимир)</h2>
+                    </div>
+                    <span class="pill pill-violet">Личные настройки участника</span>
+                </div>
+                <p class="card-desc">
+                    Здесь вы сами управляете тем, кто из членов семьи может видеть ваши <strong>личные</strong> категории, источники, доходы, расходы и копилки.
+                </p>
+
+                <!-- 1. Мои личные категории и источники -->
+                <div class="sharing-item">
+                    <div class="sharing-top">
+                        <div>
+                            <div class="perm-label">1. Мои личные категории и источники доходов</div>
+                            <div class="perm-sub">Например: «Подарки», «Хобби», «Подработка / Фриланс»</div>
+                        </div>
+                        <select class="select-role"><option selected>Только я</option><option>Выбранные члены семьи</option><option>Вся семья</option></select>
+                    </div>
+                </div>
+
+                <!-- 2. Мои личные доходы -->
+                <div class="sharing-item">
+                    <div class="sharing-top">
+                        <div>
+                            <div class="perm-label">2. Мои личные доходы</div>
+                            <div class="perm-sub">Записи доходов с пометкой «Личная»</div>
+                        </div>
+                        <select class="select-role"><option>Только я</option><option selected>Выбранные члены семьи</option><option>Вся семья</option></select>
+                    </div>
+                    <div class="member-checks">
+                        <label class="check-pill"><input type="checkbox" checked /> Алина (Партнёр)</label>
+                        <label class="check-pill"><input type="checkbox" /> Олег (Участник)</label>
+                    </div>
+                </div>
+
+                <!-- 3. Мои личные расходы -->
+                <div class="sharing-item">
+                    <div class="sharing-top">
+                        <div>
+                            <div class="perm-label">3. Мои личные расходы</div>
+                            <div class="perm-sub">Личные траты (отдельную покупку-сюрприз всегда можно скрыть флагом «Строго только я»)</div>
+                        </div>
+                        <select class="select-role"><option selected>Только я</option><option>Выбранные члены семьи</option><option>Вся семья</option></select>
+                    </div>
+                </div>
+
+                <!-- 4. Мои личные копилки -->
+                <div class="sharing-item" style="margin-bottom:0;">
+                    <div class="sharing-top">
+                        <div>
+                            <div class="perm-label">4. Мои личные копилки</div>
+                            <div class="perm-sub">Ваши индивидуальные цели накоплений, не входящие в общий котёл</div>
+                        </div>
+                        <select class="select-role"><option selected>Только я</option><option>Выбранные члены семьи</option><option>Вся семья</option></select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Правая колонка: Как это выглядит в работе (Месяц + Копилки + Создание записи) -->
+        <div class="stack">
+            <!-- Переключатель при создании расхода/дохода/категории/копилки -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Форма добавления (Расход / Доход / Категория / Копилка)</h2>
+                    <span class="pill pill-sky">Новое поле видимости</span>
+                </div>
+                <p class="card-desc" style="margin-bottom:8px;">
+                    При создании любой категории, копилки или операции участник в 1 клик выбирает её область:
+                </p>
+                <div class="scope-selector" id="scopeSelector">
+                    <div class="scope-option active">
+                        <strong>Семейная (общая)</strong>
+                        <span>По общим правилам группы</span>
+                    </div>
+                    <div class="scope-option">
+                        <strong>Личная</strong>
+                        <span>По моим настройкам видимости</span>
+                    </div>
+                    <div class="scope-option">
+                        <strong>Строго только я</strong>
+                        <span>Скрыто от всех (подарок/сюрприз)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Экран Месяц / Копилки глазами выбранного участника -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 id="previewTitle">Экран «Месяц» и «Копилки» (глазами Владимира)</h2>
+                    <span class="pill pill-emerald" id="visibleTotalBadge">Видимые расходы: 56 244 ₽</span>
+                </div>
+
+                <div class="filter-row">
+                    <button class="filter-chip active">Все доступные</button>
+                    <button class="filter-chip">Общие семейные</button>
+                    <button class="filter-chip">Мои личные</button>
+                    <button class="filter-chip">Владимир</button>
+                    <button class="filter-chip">Алина</button>
+                    <button class="filter-chip">Олег</button>
+                </div>
+
+                <div class="tx-list">
+                    <div class="tx-row">
+                        <div>
+                            <div class="tx-title">
+                                Ипотека
+                                <span class="pill pill-emerald" style="font-size:10px; padding:2px 7px;">Общая</span>
+                            </div>
+                            <div class="tx-sub"><span>12.06.2026</span> · <span>Автор: Владимир</span></div>
+                        </div>
+                        <div class="tx-amount exp">−35 973 ₽</div>
+                    </div>
+
+                    <div class="tx-row">
+                        <div>
+                            <div class="tx-title">
+                                Питание · ВкусВилл
+                                <span class="pill pill-emerald" style="font-size:10px; padding:2px 7px;">Общая</span>
+                            </div>
+                            <div class="tx-sub"><span>14.06.2026</span> · <span>Автор: Алина</span></div>
+                        </div>
+                        <div class="tx-amount exp">−4 771 ₽</div>
+                    </div>
+
+                    <div class="tx-row" id="personalGiftRow">
+                        <div>
+                            <div class="tx-title">
+                                Подарок Алине на годовщину
+                                <span class="pill pill-violet" style="font-size:10px; padding:2px 7px;">Личная · Только я</span>
+                            </div>
+                            <div class="tx-sub"><span>15.06.2026 · Личная категория «Подарки»</span> · <span>Автор: Владимир</span></div>
+                        </div>
+                        <div class="tx-amount exp">−15 000 ₽</div>
+                    </div>
+
+                    <div class="tx-row hidden" id="maskedGiftRow" style="opacity:0.75; border-style:dashed;">
+                        <div>
+                            <div class="tx-title">
+                                Скрытые личные операции (Владимир)
+                                <span class="pill pill-amber" style="font-size:10px; padding:2px 7px;">Вариант 2: Свёрнутая строка</span>
+                            </div>
+                            <div class="tx-sub"><span>Детали и категории скрыты настройками приватности автора</span></div>
+                        </div>
+                        <div class="tx-amount exp">−15 000 ₽</div>
+                    </div>
+
+                    <div class="tx-row">
+                        <div>
+                            <div class="tx-title">
+                                Копилка «Подушка безопасности»
+                                <span class="pill pill-emerald" style="font-size:10px; padding:2px 7px;">Общая копилка</span>
+                            </div>
+                            <div class="tx-sub"><span>Видна владельцу и партнёру</span></div>
+                        </div>
+                        <div class="tx-amount" style="color:#34d399;">350 000 ₽</div>
+                    </div>
+
+                    <div class="tx-row" id="alinaPersonalGoal">
+                        <div>
+                            <div class="tx-title">
+                                Копилка Алины «Личный резерв»
+                                <span class="pill pill-violet" style="font-size:10px; padding:2px 7px;">Личная копилка Алины</span>
+                            </div>
+                            <div class="tx-sub"><span>Видна только Алине (не входит в чужие итоги)</span></div>
+                        </div>
+                        <div class="tx-amount" style="color:#c4b5fd;">93 090 ₽</div>
+                    </div>
+                </div>
+
+                <div class="note-banner" id="previewNote">
+                    Переключайте вкладки сверху (<strong>Владелец / Партнёр / Участник</strong>) и режим подсчёта итогов слева, чтобы увидеть, как скрываются личные записи, категории и копилки.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const tabs = document.querySelectorAll('#roleTabs .tab-btn');
+    const ownerOnly = document.querySelectorAll('.owner-only');
+    const personalTitle = document.getElementById('personalCardTitle');
+    const previewTitle = document.getElementById('previewTitle');
+    const giftRow = document.getElementById('personalGiftRow');
+    const maskedRow = document.getElementById('maskedGiftRow');
+    const alinaGoal = document.getElementById('alinaPersonalGoal');
+    const totalBadge = document.getElementById('visibleTotalBadge');
+    const totalsModeSelect = document.getElementById('totalsModeSelect');
+    let currentRole = 'owner';
+
+    function render() {
+        const mode = totalsModeSelect.value;
+        ownerOnly.forEach(el => el.classList.toggle('hidden', currentRole !== 'owner'));
+
+        if (currentRole === 'owner') {
+            personalTitle.textContent = 'Мои личные финансы и видимость для семьи (Владимир)';
+            previewTitle.textContent = 'Экран «Месяц» и «Копилки» (глазами Владимира)';
+            giftRow.classList.remove('hidden');
+            maskedRow.classList.add('hidden');
+            alinaGoal.classList.add('hidden'); // личная копилка Алины скрыта от Владимира
+            totalBadge.textContent = 'Видимые расходы: 55 744 ₽';
+        } else if (currentRole === 'partner') {
+            personalTitle.textContent = 'Мои личные финансы и видимость для семьи (Алина)';
+            previewTitle.textContent = 'Экран «Месяц» и «Копилки» (глазами Алины)';
+            giftRow.classList.add('hidden'); // подарок Владимира скрыт от Алины!
+            alinaGoal.classList.remove('hidden'); // своя личная копилка Алине видна!
+            if (mode === 'exclude') {
+                maskedRow.classList.add('hidden');
+                totalBadge.textContent = 'Видимые расходы: 40 744 ₽ (без скрытых)';
+            } else {
+                maskedRow.classList.remove('hidden');
+                totalBadge.textContent = 'Видимые расходы: 55 744 ₽ (со свёрнутой строкой)';
+            }
+        } else {
+            personalTitle.textContent = 'Мои личные финансы и видимость для семьи (Олег)';
+            previewTitle.textContent = 'Экран «Месяц» и «Копилки» (глазами Олега)';
+            giftRow.classList.add('hidden');
+            alinaGoal.classList.add('hidden');
+            if (mode === 'exclude') {
+                maskedRow.classList.add('hidden');
+                totalBadge.textContent = 'Видимые расходы: 40 744 ₽ (доходы и общие копилки скрыты)';
+            } else {
+                maskedRow.classList.remove('hidden');
+                totalBadge.textContent = 'Видимые расходы: 55 744 ₽ (со свёрнутой строкой)';
+            }
+        }
+    }
+
+    tabs.forEach(btn => btn.addEventListener('click', () => {
+        currentRole = btn.dataset.role;
+        tabs.forEach(b => b.classList.toggle('active', b === btn));
+        render();
+    }));
+    totalsModeSelect.addEventListener('change', render);
+
+    document.querySelectorAll('#scopeSelector .scope-option').forEach(opt => {
+        opt.addEventListener('click', () => {
+            document.querySelectorAll('#scopeSelector .scope-option').forEach(o => o.classList.remove('active'));
+            opt.classList.add('active');
+        });
+    });
+
+    render();
+</script>
+</body>
+</html>

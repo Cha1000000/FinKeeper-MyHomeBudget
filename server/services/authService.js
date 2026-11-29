@@ -5,6 +5,7 @@ const { db, nowIso } = require('../db/connection');
 const config = require('../config');
 const { initialCategories, initialSavings, initialIncomeSources } = require('../default_data');
 const { getUserEntitlements } = require('./entitlementService');
+const { resolveFamilyContext, buildFamilyStatusPayload } = require('./familyService');
 const {
     validateOptionalEmail,
     validateRequiredEmail,
@@ -388,6 +389,7 @@ function buildUserPayload(user) {
         created_at: user.created_at,
         linkedAuthProviders,
         entitlements: getUserEntitlements(user.id),
+        family: buildFamilyStatusPayload(resolveFamilyContext(user.id)),
     };
 }
 
@@ -434,14 +436,14 @@ function refreshAuthSession(req, res, user, session) {
 }
 
 function seedUserDefaults(userId, timestamp) {
-    const insertCat = db.prepare('INSERT OR IGNORE INTO categories (user_id, name, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
-    initialCategories.forEach((cat, index) => insertCat.run(userId, cat, index + 1, timestamp, timestamp));
+    const insertCat = db.prepare("INSERT OR IGNORE INTO categories (user_id, author_user_id, visibility, name, sort_order, created_at, updated_at) VALUES (?, ?, 'family', ?, ?, ?, ?)");
+    initialCategories.forEach((cat, index) => insertCat.run(userId, userId, cat, index + 1, timestamp, timestamp));
 
-    const insertSource = db.prepare('INSERT OR IGNORE INTO income_sources (user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)');
-    initialIncomeSources.forEach(source => insertSource.run(userId, source, timestamp, timestamp));
+    const insertSource = db.prepare("INSERT OR IGNORE INTO income_sources (user_id, author_user_id, visibility, name, created_at, updated_at) VALUES (?, ?, 'family', ?, ?, ?)");
+    initialIncomeSources.forEach(source => insertSource.run(userId, userId, source, timestamp, timestamp));
 
-    const insertGoal = db.prepare('INSERT INTO savings_goals (user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)');
-    initialSavings.forEach(goal => insertGoal.run(userId, goal, timestamp, timestamp));
+    const insertGoal = db.prepare("INSERT INTO savings_goals (user_id, author_user_id, visibility, name, created_at, updated_at) VALUES (?, ?, 'family', ?, ?, ?)");
+    initialSavings.forEach(goal => insertGoal.run(userId, userId, goal, timestamp, timestamp));
 }
 
 function createUserWithDefaults({ username, passwordHash, authPasswordEnabled = true, email = null, emailConfirmedAt = null }) {

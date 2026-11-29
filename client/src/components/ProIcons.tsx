@@ -152,3 +152,69 @@ export const ProPinIcon: React.FC<IconProps & { active?: boolean }> = ({ classNa
         <path d="M12 15V20.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
 );
+
+export const ProFamilyIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+        <defs>
+            <linearGradient id="fk-family-grad" x1="2" y1="4" x2="22" y2="20" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#34D399" />
+                <stop offset="100%" stopColor="#38BDF8" />
+            </linearGradient>
+        </defs>
+        <circle cx="9" cy="8.5" r="3.1" fill="url(#fk-family-grad)" fillOpacity="0.25" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="16.5" cy="9.5" r="2.5" fill="url(#fk-family-grad)" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.6" />
+        <path
+            d="M3.5 19.2C3.5 15.9 6 13.8 9 13.8C12 13.8 14.5 15.9 14.5 19.2"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+        />
+        <path
+            d="M14.5 18.8C14.8 16.4 16.4 14.9 18.6 14.9C20.2 14.9 21.4 15.9 21.8 17.6"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+        />
+    </svg>
+);
+
+export const ProRoleShieldIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+        <defs>
+            <linearGradient id="fk-role-shield" x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#818CF8" />
+                <stop offset="100%" stopColor="#10B981" />
+            </linearGradient>
+        </defs>
+        <path
+            d="M12 2.8L19.2 5.8V11.4C19.2 16 16.1 19.9 12 21.2C7.9 19.9 4.8 16 4.8 11.4V5.8L12 2.8Z"
+            fill="url(#fk-role-shield)"
+            fillOpacity="0.22"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+        />
+        <circle cx="12" cy="10" r="2.1" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M8.8 15.6C9.5 14 10.6 13.3 12 13.3C13.4 13.3 14.5 14 15.2 15.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+);
+
+export const ProPrivacyEyeIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+        <defs>
+            <linearGradient id="fk-privacy-eye" x1="3" y1="6" x2="21" y2="18" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#A78BFA" />
+                <stop offset="100%" stopColor="#38BDF8" />
+            </linearGradient>
+        </defs>
+        <path
+            d="M2.5 12C4.6 7.9 8.1 5.8 12 5.8C15.9 5.8 19.4 7.9 21.5 12C19.4 16.1 15.9 18.2 12 18.2C8.1 18.2 4.6 16.1 2.5 12Z"
+            fill="url(#fk-privacy-eye)"
+            fillOpacity="0.18"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+        />
+        <circle cx="12" cy="12" r="2.8" fill="url(#fk-privacy-eye)" fillOpacity="0.45" stroke="currentColor" strokeWidth="1.7" />
+    </svg>
+);

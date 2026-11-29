@@ -57,6 +57,9 @@ class SavingsTransactionRepository(
                             amount = local.amount.toDouble(),
                             date = local.date,
                             monthId = null,
+                            authorUserId = local.authorUserId?.toInt(),
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                     }
 
@@ -82,6 +85,7 @@ class SavingsTransactionRepository(
         withContext(Dispatchers.Default) {
             println("[SAVINGS-TX] createTransaction START: userId=$userId, goalId=$goalId, monthId=$monthId, amount=$amount, type=$type")
             try {
+                val goal = savingsGoalDao.getById(goalId)
                 val localId =
                     savingsTransactionDao.insert(
                         userId = userId,
@@ -93,6 +97,9 @@ class SavingsTransactionRepository(
                         date = date,
                         serverId = null,
                         syncStatus = SyncStatus.PENDING.value,
+                        authorUserId = currentUserId.takeIf { it > 0L } ?: userId,
+                        authorName = tokenStorage.username,
+                        visibility = goal?.visibility ?: "family",
                     )
 
                 val localTransaction = savingsTransactionDao.getById(localId)!!
@@ -105,6 +112,9 @@ class SavingsTransactionRepository(
                         amount = localTransaction.amount.toDouble(),
                         date = localTransaction.date,
                         monthId = null,
+                        authorUserId = localTransaction.authorUserId?.toInt(),
+                        authorName = localTransaction.authorName,
+                        visibility = localTransaction.visibility,
                     )
 
                 // Добавляем операцию в очередь синхронизации
@@ -214,6 +224,9 @@ class SavingsTransactionRepository(
                             updatedAt = remote.updatedAt ?: existing.updatedAt,
                             serverId = remote.id.toString(),
                             syncStatus = SyncStatus.SYNCED.value,
+                            authorUserId = remote.authorUserId?.toLong(),
+                            authorName = remote.authorName,
+                            visibility = remote.visibility,
                         )
                     } else {
                         savingsTransactionDao.insert(
@@ -228,6 +241,9 @@ class SavingsTransactionRepository(
                             updatedAt = remote.updatedAt,
                             serverId = remote.id.toString(),
                             syncStatus = SyncStatus.SYNCED.value,
+                            authorUserId = remote.authorUserId?.toLong(),
+                            authorName = remote.authorName,
+                            visibility = remote.visibility,
                         )
                     }
                 }

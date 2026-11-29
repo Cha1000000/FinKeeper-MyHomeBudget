@@ -24,6 +24,7 @@ import ru.homebudget.finkeeper.data.repository.income.IncomeRepository
 import ru.homebudget.finkeeper.data.network.ServerLinkState
 import ru.homebudget.finkeeper.data.network.isConnectivityFailure
 import ru.homebudget.finkeeper.data.network.runServerPhase
+import ru.homebudget.finkeeper.data.remote.ApiClient
 import ru.homebudget.finkeeper.data.remote.TokenStorage
 import ru.homebudget.finkeeper.data.repository.SyncManager
 import ru.homebudget.finkeeper.data.repository.income.IncomeSourceRepository
@@ -80,6 +81,9 @@ data class IncomeWithSource(
     val sourceName: String,
     val amount: Double,
     val date: String,
+    val authorUserId: Int? = null,
+    val authorName: String? = null,
+    val visibility: String = "family",
 )
 
 data class MonthViewState(
@@ -99,6 +103,9 @@ data class MonthViewState(
     val totalExpense: Double = 0.0,
     val totalAllExpenses: Double = 0.0,
     val totalLimit: Double = 0.0,
+    val maskedExpenses: List<MaskedSummaryRow> = emptyList(),
+    val maskedIncomes: List<MaskedSummaryRow> = emptyList(),
+    val hiddenTotalsMode: String = "exclude",
     val plannedExpenses: List<PlannedUiItem> = emptyList(),
     val plannedIncomes: List<PlannedUiItem> = emptyList(),
     val plannedExpensesTotal: Double = 0.0,
@@ -118,6 +125,7 @@ data class MonthViewState(
     // Pending source confirmation state
     val pendingSourceName: String? = null,
     val pendingSourceAmount: Double? = null,
+    val pendingSourceVisibility: String = "family",
     val showSourceConfirm: Boolean = false,
 ) {
     /** Текст баннера ошибки экрана: ошибка действия важнее итога загрузки. */
@@ -137,6 +145,7 @@ class MonthViewModel(
     private val savingsTransactionRepository: SavingsTransactionRepository,
     private val serverLinkState: ServerLinkState,
     private val analyticsTracker: AnalyticsTracker = NoOpAnalyticsTracker,
+    private val apiClient: ApiClient? = null,
 ) : ViewModel() {
     private val currentUserId: Long get() = tokenStorage.userId
     private val _state = MutableStateFlow(MonthViewState())
@@ -276,6 +285,7 @@ class MonthViewModel(
             publishLocalData(monthData, year, month)
 
             _state.value = _state.value.copy(isSyncing = true)
+            var remoteSummary: MonthSummary? = null
             val phase =
                 try {
                     runServerPhase(serverLinkState) {
@@ -284,12 +294,18 @@ class MonthViewModel(
                         // До скачивания: сервер создаст регулярные записи, у которых наступил день
                         step { monthRepository.ensureOnServerChecked(monthData.localId) }
                         monthData = localMonth(year, month)
-                        if (monthData.serverId != null) {
+                        val serverMonthId = monthData.serverId
+                        if (serverMonthId != null) {
                             stepResult { incomeRepository.syncWithServer(currentUserId, monthData.localId) }
                             stepResult { expenseRepository.syncWithServer(currentUserId, monthData.localId) }
                             stepResult { budgetRepository.syncWithServer(currentUserId, monthData.localId) }
                             // Старый сервер без planned-state не должен ломать загрузку месяца
                             optionalStep { plannedRepository.syncWithServer(currentUserId, monthData.localId) }
+                            if (apiClient != null) {
+                                optionalStep {
+                                    remoteSummary = apiClient.getMonthSummary(serverMonthId)
+                                }
+                            }
                         }
                     }
                 } finally {
@@ -299,7 +315,7 @@ class MonthViewModel(
             // Пока шла серверная фаза, пользователь мог переключить месяц — не затираем его данные
             val current = _state.value
             if (current.year != year || current.month != month) return
-            publishLocalData(monthData, year, month)
+            publishLocalData(monthData, year, month, remoteSummary)
             _state.value =
                 _state.value.copy(
                     isOffline = !phase.reachable,
@@ -327,6 +343,7 @@ class MonthViewModel(
         monthData: MonthData,
         year: Int,
         month: Int,
+        remoteSummary: MonthSummary? = null,
     ) {
         // Читаем актуальные данные из локальной БД. Сбой чтения — ошибка экрана, а не пустой месяц
         var incomes: List<Income> = incomeRepository.getIncomesByMonth(monthData.localId).getOrThrow()
@@ -370,14 +387,23 @@ class MonthViewModel(
                     sourceName = sourceName,
                     amount = income.amount,
                     date = income.date,
+                    authorUserId = income.authorUserId,
+                    authorName = income.authorName,
+                    visibility = income.visibility,
                 )
             }
 
-        val totalIncome = incomes.sumOf { it.amount }
-        val totalExpense = visibleExpenses.sumOf { it.amount }
+        val maskedExpenses = remoteSummary?.maskedExpenses ?: if (loadedMonthKey == year * 100 + month) _state.value.maskedExpenses else emptyList()
+        val maskedIncomes = remoteSummary?.maskedIncomes ?: if (loadedMonthKey == year * 100 + month) _state.value.maskedIncomes else emptyList()
+        val hiddenTotalsMode = remoteSummary?.hiddenTotalsMode ?: if (loadedMonthKey == year * 100 + month) _state.value.hiddenTotalsMode else "exclude"
+        val maskedExpensesTotal = maskedExpenses.sumOf { it.total }
+        val maskedIncomesTotal = maskedIncomes.sumOf { it.total }
+
+        val totalIncome = incomes.sumOf { it.amount } + maskedIncomesTotal
+        val totalExpense = visibleExpenses.sumOf { it.amount } + maskedExpensesTotal
         // + ещё не выгруженные пополнения копилок: их скрытый расход создаст сервер позже,
         // а остаток лимита должен уменьшиться сразу, как и онлайн
-        val totalAllExpenses = allExpenses.sumOf { it.amount } +
+        val totalAllExpenses = allExpenses.sumOf { it.amount } + maskedExpensesTotal +
             savingsTransactionRepository.getUnsyncedDepositsTotal(currentUserId, monthData.localId)
         val totalLimit = budgets.sumOf { it.limitAmount }
 
@@ -403,6 +429,9 @@ class MonthViewModel(
                 totalExpense = totalExpense,
                 totalAllExpenses = totalAllExpenses,
                 totalLimit = totalLimit,
+                maskedExpenses = maskedExpenses,
+                maskedIncomes = maskedIncomes,
+                hiddenTotalsMode = hiddenTotalsMode,
                 plannedExpenses = planned.expenses.map { it.toUi() },
                 plannedIncomes = planned.incomes.map { it.toUi() },
                 plannedExpensesTotal = planned.plannedExpensesCents / 100.0,
@@ -416,13 +445,14 @@ class MonthViewModel(
     fun addIncome(
         source: String,
         amount: Double,
+        visibility: String = "family",
     ) {
         val md = _state.value.monthData
         if (md == null) {
             println("[MONTH-VM] addIncome: SKIPPED, monthData is null")
             return
         }
-        println("[MONTH-VM] addIncome: source=$source, amount=$amount, monthId=${md.localId}, userId=$currentUserId")
+        println("[MONTH-VM] addIncome: source=$source, amount=$amount, visibility=$visibility, monthId=${md.localId}, userId=$currentUserId")
         viewModelScope.launch {
             _state.value = _state.value.copy(actionError = null)
             try {
@@ -436,7 +466,7 @@ class MonthViewModel(
                 // Имя источника задано, но в списке его нет — создаём источник,
                 // чтобы не получить доход с income_source_id=0 (он вечно падает в синке)
                 if (sourceId == 0L && source.isNotBlank()) {
-                    createSourceAndIncome(md.localId, source, amount)
+                    createSourceAndIncome(md.localId, source, amount, visibility)
                     return@launch
                 }
 
@@ -446,6 +476,7 @@ class MonthViewModel(
                     incomeSourceId = sourceId,
                     amount = amount,
                     date = currentIsoDate(),
+                    visibility = visibility,
                 ).getOrThrow()
                 analyticsTracker.logEvent(AnalyticsEvents.INCOME_ADDED)
                 println("[MONTH-VM] addIncome: createIncome completed")
@@ -462,11 +493,17 @@ class MonthViewModel(
      * берётся прямо из результата создания, а не из перечитанного state — иначе
      * доход создаётся с income_source_id=0 (гонка двух параллельных корутин).
      */
-    private suspend fun createSourceAndIncome(monthLocalId: Long, source: String, amount: Double) {
+    private suspend fun createSourceAndIncome(
+        monthLocalId: Long,
+        source: String,
+        amount: Double,
+        visibility: String = "family",
+    ) {
         val newSourceId =
             incomeSourceRepository.createIncomeSource(
                 userId = currentUserId,
                 name = source,
+                visibility = visibility,
             ).getOrThrow().id.toLong()
         incomeRepository.createIncome(
             userId = currentUserId,
@@ -474,6 +511,7 @@ class MonthViewModel(
             incomeSourceId = newSourceId,
             amount = amount,
             date = currentIsoDate(),
+            visibility = visibility,
         ).getOrThrow()
         analyticsTracker.logEvent(AnalyticsEvents.INCOME_ADDED)
         loadData(syncFromServer = false, showLoader = false)
@@ -482,6 +520,7 @@ class MonthViewModel(
     fun addIncomeWithSourceCheck(
         source: String,
         amount: Double,
+        visibility: String = "family",
     ) {
         if (_state.value.monthData == null) return
         val incomeSources = _state.value.incomeSources
@@ -495,17 +534,19 @@ class MonthViewModel(
                 _state.value.copy(
                     pendingSourceName = source,
                     pendingSourceAmount = amount,
+                    pendingSourceVisibility = visibility,
                     showSourceConfirm = true,
                 )
         } else {
             // Source exists or empty - add income directly
-            addIncome(source, amount)
+            addIncome(source, amount, visibility)
         }
     }
 
     fun confirmAddIncomeSource() {
         val source = _state.value.pendingSourceName ?: return
         val amount = _state.value.pendingSourceAmount ?: return
+        val visibility = _state.value.pendingSourceVisibility
         val md = _state.value.monthData ?: return
 
         // Очищаем pending-состояние сразу (диалог закрывается)
@@ -513,6 +554,7 @@ class MonthViewModel(
             _state.value.copy(
                 pendingSourceName = null,
                 pendingSourceAmount = null,
+                pendingSourceVisibility = "family",
                 showSourceConfirm = false,
             )
 
@@ -520,7 +562,7 @@ class MonthViewModel(
         viewModelScope.launch {
             _state.value = _state.value.copy(actionError = null)
             try {
-                createSourceAndIncome(md.localId, source, amount)
+                createSourceAndIncome(md.localId, source, amount, visibility)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(actionError = e.toActionError(Strings.ERROR_ADDING_INCOME))
             }
@@ -532,6 +574,7 @@ class MonthViewModel(
             _state.value.copy(
                 pendingSourceName = null,
                 pendingSourceAmount = null,
+                pendingSourceVisibility = "family",
                 showSourceConfirm = false,
             )
     }
@@ -540,13 +583,14 @@ class MonthViewModel(
         categoryId: Int,
         amount: Double,
         comment: String?,
+        visibility: String = "family",
     ) {
         val md = _state.value.monthData
         if (md == null) {
             println("[MONTH-VM] addExpense: SKIPPED, monthData is null")
             return
         }
-        println("[MONTH-VM] addExpense: categoryId=$categoryId, amount=$amount, monthId=${md.localId}, userId=$currentUserId")
+        println("[MONTH-VM] addExpense: categoryId=$categoryId, amount=$amount, visibility=$visibility, monthId=${md.localId}, userId=$currentUserId")
         viewModelScope.launch {
             _state.value = _state.value.copy(actionError = null)
             try {
@@ -557,6 +601,7 @@ class MonthViewModel(
                     amount = amount,
                     description = comment,
                     date = currentIsoDate(),
+                    visibility = visibility,
                 ).getOrThrow()
                 analyticsTracker.logEvent(AnalyticsEvents.EXPENSE_ADDED)
                 println("[MONTH-VM] addExpense: createExpense completed")

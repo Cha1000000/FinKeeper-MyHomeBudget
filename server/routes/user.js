@@ -21,6 +21,7 @@ const {
 } = require('../services/authService');
 const { getUserEntitlements } = require('../services/entitlementService');
 const { requireEntitlement } = require('../middleware/requireEntitlement');
+const { resolveFamilyContext } = require('../services/familyService');
 
 const { 
     authRateLimiter, 
@@ -43,6 +44,19 @@ const { sendEmailVerificationEmail } = require('../mailer');
 const logger = require('../logger');
 
 const BACKUP_RESTORE_CONFIRMATION_TEXT = 'ВОССТАНОВИТЬ';
+
+function requireBackupOwnerAccess(req, res, next) {
+    const ctx = resolveFamilyContext(req.user.id);
+    if (ctx.inFamily && ctx.role !== 'owner') {
+        return sendError(
+            res,
+            403,
+            'Управление резервными копиями семейного бюджета доступно только владельцу семьи',
+            'FAMILY_OWNER_ONLY'
+        );
+    }
+    return next();
+}
 
 // Защита всех роутов внутри /api/user токеном:
 router.use(authenticateToken);
@@ -252,7 +266,7 @@ router.post('/email/verification/request', emailVerificationRateLimiter, async (
     });
 });
 
-router.post('/backup', (req, res) => {
+router.post('/backup', requireBackupOwnerAccess, (req, res) => {
     try {
         createBackup(req.user.id);
         res.json({ success: true });
@@ -266,7 +280,7 @@ router.post('/backup', (req, res) => {
     }
 });
 
-router.get('/backups', (req, res) => {
+router.get('/backups', requireBackupOwnerAccess, (req, res) => {
     try {
         const entitlements = getUserEntitlements(req.user.id);
         const backups = listUserBackupEntries(req.user.id);
@@ -285,7 +299,7 @@ router.get('/backups', (req, res) => {
     }
 });
 
-router.put('/backups/:id/pin', requireEntitlement('extendedBackups'), (req, res) => {
+router.put('/backups/:id/pin', requireBackupOwnerAccess, requireEntitlement('extendedBackups'), (req, res) => {
     const backupId = Number(req.params.id);
     if (!Number.isInteger(backupId) || backupId <= 0) {
         return sendError(res, 400, 'Некорректный ID резервной копии', 'invalid_backup_id');
@@ -310,7 +324,7 @@ router.put('/backups/:id/pin', requireEntitlement('extendedBackups'), (req, res)
     });
 });
 
-router.get('/backups/:id/export', requireEntitlement('extendedBackups'), (req, res) => {
+router.get('/backups/:id/export', requireBackupOwnerAccess, requireEntitlement('extendedBackups'), (req, res) => {
     const backupId = Number(req.params.id);
     if (!Number.isInteger(backupId) || backupId <= 0) {
         return sendError(res, 400, 'Некорректный ID резервной копии', 'invalid_backup_id');
@@ -342,7 +356,7 @@ router.get('/backups/:id/export', requireEntitlement('extendedBackups'), (req, r
     });
 });
 
-router.post('/backups/import', requireEntitlement('extendedBackups'), (req, res) => {
+router.post('/backups/import', requireBackupOwnerAccess, requireEntitlement('extendedBackups'), (req, res) => {
     const rawPayload = req.body?.backup ?? req.body?.data ?? req.body;
     const restoreImmediately = Boolean(req.body?.restoreImmediately);
     const confirmationText = typeof req.body?.confirmationText === 'string'
@@ -453,7 +467,7 @@ router.delete('/sessions/:id', (req, res) => {
     });
 });
 
-router.post('/restore', restoreRateLimiter, (req, res) => {
+router.post('/restore', requireBackupOwnerAccess, restoreRateLimiter, (req, res) => {
     const { backupId, confirmationText } = req.body || {};
 
     if (!backupId || typeof backupId !== 'number') {

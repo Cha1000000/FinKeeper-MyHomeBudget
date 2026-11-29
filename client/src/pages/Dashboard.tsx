@@ -23,11 +23,11 @@ import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import { useDataChanged } from '../hooks/useWebSocket';
 import { useTheme } from '../context/ThemeContext';
-import { useEntitlements } from '../context/AuthContext';
+import { useEntitlements, useFamily } from '../context/AuthContext';
 import PageState from '../components/PageState';
 import StatusBanner from '../components/StatusBanner';
 import Modal from '../components/Modal';
-import { ProBurnFlameIcon, ProCrownIcon, ProExportSheetIcon, ProLockIcon } from '../components/ProIcons';
+import { ProBurnFlameIcon, ProCrownIcon, ProExportSheetIcon, ProFamilyIcon, ProLockIcon } from '../components/ProIcons';
 
 const COLORS = ['#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#06b6d4', '#6366f1', '#14b8a6'];
 const DOT_COLOR_CLASSES = ['bg-emerald-500', 'bg-blue-500', 'bg-violet-500', 'bg-pink-500', 'bg-amber-500', 'bg-cyan-500', 'bg-indigo-500', 'bg-teal-500'];
@@ -42,6 +42,7 @@ interface TrendItem {
 interface SummaryData {
     income: number;
     expenses: number;
+    visibleExpenses?: number;
     savings: number;
     balance: number;
 }
@@ -109,12 +110,13 @@ const Dashboard: React.FC = () => {
     const [error, setError] = useState<string | null>(null);
     const { resolvedTheme } = useTheme();
     const { entitlements, openPaywall } = useEntitlements();
+    const { family, inFamily, permissions } = useFamily();
     const isDarkSurface = resolvedTheme !== 'light';
     const fetchRequestIdRef = useRef(0);
     const effectiveTrendMonths: 3 | 6 | 12 = !entitlements.features.extendedAnalytics && trendMonths > 6 ? 6 : trendMonths;
 
-    const totalAllExpenses = allExpenses.reduce((sum, e) => sum + e.amount, 0);
-    const totalVisibleExpense = allExpenses
+    const totalAllExpenses = currentSummary?.expenses ?? allExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const totalVisibleExpense = currentSummary?.visibleExpenses ?? allExpenses
         .filter(e => e.category_name !== 'Пополнение копилки')
         .reduce((sum, e) => sum + e.amount, 0);
     const remainingLimit = totalLimit - totalAllExpenses;
@@ -314,7 +316,18 @@ const Dashboard: React.FC = () => {
         <div className="mx-auto w-full min-w-0 max-w-5xl xl:max-w-[1440px] grid grid-rows-[auto_auto_auto_auto_1fr] gap-8 min-h-full">
             <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                    <h2 className="text-2xl font-bold text-slate-900 dark:text-[var(--color-text-main)] tracking-tight">Обзор финансов</h2>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <h2 className="text-2xl font-bold text-slate-900 dark:text-[var(--color-text-main)] tracking-tight">Обзор финансов</h2>
+                        {inFamily && family.group && (
+                            <Link
+                                to="/settings"
+                                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                            >
+                                <ProFamilyIcon className="w-3.5 h-3.5" />
+                                <span>{family.group.name}</span>
+                            </Link>
+                        )}
+                    </div>
                     <p className="text-slate-500 dark:text-[var(--color-text-muted)] text-sm mt-1">Сводка за выбранный месяц и аналитика</p>
                 </div>
                 <button
@@ -373,6 +386,7 @@ const Dashboard: React.FC = () => {
             </div>
 
             {/* Total Assets Top Card */}
+            {(!inFamily || permissions.savingsView) && (
             <div className="bg-[var(--color-primary)]/95 p-3 rounded-3xl shadow-[0_10px_40px_-10px_rgba(27,144,91,0.4)] dark:shadow-[0_10px_40px_-10px_rgba(16,185,129,0.3)] border border-white/20 backdrop-blur-xl transition-shadow overflow-hidden relative flex items-center justify-between">
                 <div className="relative z-10 flex items-center gap-4">
                     <div className="p-3 bg-white/10 backdrop-blur-md shadow-sm border border-white/10 rounded-2xl text-white">
@@ -388,9 +402,11 @@ const Dashboard: React.FC = () => {
                 <div className="absolute -right-16 -bottom-16 w-48 h-48 bg-white/10 rounded-full blur-3xl"></div>
                 <div className="absolute -left-16 -top-16 w-48 h-48 bg-black/10 rounded-full blur-3xl"></div>
             </div>
+            )}
 
             {/* Stats Cards: ряд 1 — операционные цифры месяца, ряд 2 — итоги */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-5">
+                {(!inFamily || permissions.incomesView !== 'none' || (currentSummary?.income || 0) > 0) && (
                 <div
                     onClick={hasPlannedIncomes ? () => setPlanModal('incomes') : undefined}
                     role={hasPlannedIncomes ? 'button' : undefined}
@@ -413,6 +429,7 @@ const Dashboard: React.FC = () => {
                         </div>
                     </div>
                 </div>
+                )}
 
                 <div
                     onClick={hasPlannedExpenses ? () => setPlanModal('expenses') : undefined}

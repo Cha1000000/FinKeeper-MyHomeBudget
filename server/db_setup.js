@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS categories (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
+  author_user_id INTEGER,
+  visibility TEXT NOT NULL DEFAULT 'family',
   name TEXT NOT NULL,
   sort_order INTEGER DEFAULT 0,
   is_active INTEGER DEFAULT 1,
@@ -55,6 +57,8 @@ CREATE TABLE IF NOT EXISTS months (
 CREATE TABLE IF NOT EXISTS incomes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   month_id INTEGER NOT NULL,
+  author_user_id INTEGER,
+  visibility TEXT NOT NULL DEFAULT 'family',
   source TEXT NOT NULL,
   amount REAL NOT NULL,
   date TEXT NOT NULL,
@@ -66,6 +70,8 @@ CREATE TABLE IF NOT EXISTS incomes (
 CREATE TABLE IF NOT EXISTS expenses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   month_id INTEGER NOT NULL,
+  author_user_id INTEGER,
+  visibility TEXT NOT NULL DEFAULT 'family',
   category_id INTEGER NOT NULL,
   amount REAL NOT NULL,
   date TEXT NOT NULL,
@@ -90,6 +96,8 @@ CREATE TABLE IF NOT EXISTS budgets (
 CREATE TABLE IF NOT EXISTS savings_goals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
+  author_user_id INTEGER,
+  visibility TEXT NOT NULL DEFAULT 'family',
   name TEXT NOT NULL,
   target_amount REAL DEFAULT 0,
   current_amount REAL DEFAULT 0,
@@ -101,6 +109,8 @@ CREATE TABLE IF NOT EXISTS savings_goals (
 CREATE TABLE IF NOT EXISTS savings_transactions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   goal_id INTEGER NOT NULL,
+  author_user_id INTEGER,
+  visibility TEXT NOT NULL DEFAULT 'family',
   amount REAL NOT NULL,
   date TEXT NOT NULL,
   month_id INTEGER,
@@ -113,6 +123,8 @@ CREATE TABLE IF NOT EXISTS savings_transactions (
 CREATE TABLE IF NOT EXISTS income_sources (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
+  author_user_id INTEGER,
+  visibility TEXT NOT NULL DEFAULT 'family',
   name TEXT NOT NULL,
   is_active INTEGER DEFAULT 1,
   sort_order INTEGER DEFAULT 0,
@@ -285,6 +297,46 @@ CREATE TABLE IF NOT EXISTS promo_code_redemptions (
   FOREIGN KEY (user_id) REFERENCES users(id),
   FOREIGN KEY (code) REFERENCES promo_codes(code)
 );
+
+CREATE TABLE IF NOT EXISTS family_groups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL DEFAULT 'Семейный бюджет',
+  owner_user_id INTEGER NOT NULL UNIQUE,
+  role_permissions_json TEXT,
+  hidden_totals_mode TEXT NOT NULL DEFAULT 'exclude',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (owner_user_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS family_members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  family_group_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL UNIQUE,
+  role TEXT NOT NULL DEFAULT 'member',
+  permissions_override_json TEXT,
+  personal_sharing_json TEXT,
+  joined_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (family_group_id) REFERENCES family_groups(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS family_invites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  family_group_id INTEGER NOT NULL,
+  code TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL DEFAULT 'partner',
+  created_by_user_id INTEGER NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_by_user_id INTEGER,
+  used_at TEXT,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (family_group_id) REFERENCES family_groups(id) ON DELETE CASCADE,
+  FOREIGN KEY (created_by_user_id) REFERENCES users(id),
+  FOREIGN KEY (used_by_user_id) REFERENCES users(id)
+);
 `;
 
 db.exec(schema);
@@ -293,11 +345,33 @@ db.exec(schema);
 // схлопывание дублей с перепривязкой ссылок и создание этих индексов выполняет
 // ensureSchemaUpToDate() в db/connection.js (прод-путь миграций).
 db.exec(`
-CREATE UNIQUE INDEX IF NOT EXISTS idx_income_sources_user_name
-ON income_sources(user_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_income_sources_family_name
+ON income_sources(user_id, name)
+WHERE COALESCE(visibility, 'family') = 'family';
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_user_name
-ON categories(user_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_income_sources_personal_name
+ON income_sources(user_id, author_user_id, name)
+WHERE visibility IN ('personal', 'private');
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_family_name
+ON categories(user_id, name)
+WHERE COALESCE(visibility, 'family') = 'family';
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_personal_name
+ON categories(user_id, author_user_id, name)
+WHERE visibility IN ('personal', 'private');
+
+CREATE INDEX IF NOT EXISTS idx_family_members_group_id
+ON family_members(family_group_id);
+
+CREATE INDEX IF NOT EXISTS idx_family_members_user_id
+ON family_members(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_family_invites_group_id
+ON family_invites(family_group_id);
+
+CREATE INDEX IF NOT EXISTS idx_family_invites_code
+ON family_invites(code);
 
 CREATE INDEX IF NOT EXISTS idx_auth_email_verification_tokens_user_id
 ON auth_email_verification_tokens(user_id);

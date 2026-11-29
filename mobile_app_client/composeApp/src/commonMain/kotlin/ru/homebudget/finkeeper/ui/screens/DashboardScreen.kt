@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.homebudget.finkeeper.data.model.AnalyticsInsightsResponse
 import ru.homebudget.finkeeper.data.model.Entitlements
+import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
 import ru.homebudget.finkeeper.ui.Strings
 import ru.homebudget.finkeeper.ui.components.AppButton
 import ru.homebudget.finkeeper.ui.components.ExpensePieChart
@@ -48,6 +49,7 @@ import ru.homebudget.finkeeper.ui.components.IconBurnFlameGlass
 import ru.homebudget.finkeeper.ui.components.IconChevronLeft
 import ru.homebudget.finkeeper.ui.components.IconChevronRight
 import ru.homebudget.finkeeper.ui.components.IconExportSheetGlass
+import ru.homebudget.finkeeper.ui.components.IconFamilyGroupGlass
 import ru.homebudget.finkeeper.ui.components.IconProCrownGlass
 import ru.homebudget.finkeeper.ui.components.IconProLockGlass
 import ru.homebudget.finkeeper.ui.components.IconScheduleGlass
@@ -57,6 +59,7 @@ import ru.homebudget.finkeeper.ui.components.ScreenErrorBanner
 import ru.homebudget.finkeeper.ui.components.ScreenHeader
 import ru.homebudget.finkeeper.ui.components.ServerUnreachableBanner
 import ru.homebudget.finkeeper.ui.components.SummaryCard
+import ru.homebudget.finkeeper.ui.components.familyRoleLabel
 import ru.homebudget.finkeeper.ui.theme.AppTheme
 import ru.homebudget.finkeeper.ui.viewmodel.DashboardState
 import ru.homebudget.finkeeper.util.formatCurrency
@@ -67,6 +70,7 @@ import ru.homebudget.finkeeper.util.monthName
 fun DashboardScreen(
     state: DashboardState,
     entitlements: Entitlements = Entitlements.FREE_DEFAULT,
+    family: FamilyStatusResponse = FamilyStatusResponse.SOLO_DEFAULT,
     onRefresh: () -> Unit,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -198,33 +202,61 @@ fun DashboardScreen(
             }
         }
 
-        // Total Assets top card
-        item {
-            GlassyCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                shape = RoundedCornerShape(16.dp),
-                baseColor = MaterialTheme.colorScheme.primary,
-                highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-            ) {
+        if (family.inFamily && family.group != null) {
+            item {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(emeraldAccent.copy(alpha = 0.14f))
+                        .border(1.dp, emeraldAccent.copy(alpha = 0.35f), RoundedCornerShape(percent = 50))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    IconFamilyGroupGlass(color = emeraldAccent, size = 15.dp)
                     Text(
-                        text = Strings.TOTAL_ASSETS,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        text = "${family.group.name} · ${familyRoleLabel(family.role)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = emeraldAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
-                    Text(
-                        text = state.totalAssets?.let(::formatCurrency) ?: Strings.NO_VALUE,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
+                }
+            }
+        }
+
+        // Total Assets top card (скрыт для участников без права savingsView)
+        val showTotalAssets = !family.inFamily || family.permissions.savingsView
+        val showIncomesCard = !(family.inFamily && family.permissions.incomesView == "none" && state.totalIncome == 0.0)
+        if (showTotalAssets) {
+            item {
+                GlassyCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    baseColor = MaterialTheme.colorScheme.primary,
+                    highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = Strings.TOTAL_ASSETS,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Text(
+                            text = state.totalAssets?.let(::formatCurrency) ?: Strings.NO_VALUE,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
                 }
             }
         }
@@ -236,20 +268,22 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SummaryCard(
-                        title = Strings.INCOMES,
-                        value = formatCurrency(state.totalIncome),
-                        backgroundColor = semantic.incomeCardBg,
-                        contentColor = semantic.incomeColor,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        subtitle = if (state.plannedIncomesTotal > 0) {
-                            Strings.PLANNED_AWAITING_INCOME.replace("%s", formatCurrency(state.plannedIncomesTotal))
-                        } else null,
-                        subtitleIcon = if (state.plannedIncomesTotal > 0) {
-                            { IconScheduleGlass(size = 14.dp) }
-                        } else null,
-                        onClick = onOpenMonthIncomes,
-                    )
+                    if (showIncomesCard) {
+                        SummaryCard(
+                            title = Strings.INCOMES,
+                            value = formatCurrency(state.totalIncome),
+                            backgroundColor = semantic.incomeCardBg,
+                            contentColor = semantic.incomeColor,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            subtitle = if (state.plannedIncomesTotal > 0) {
+                                Strings.PLANNED_AWAITING_INCOME.replace("%s", formatCurrency(state.plannedIncomesTotal))
+                            } else null,
+                            subtitleIcon = if (state.plannedIncomesTotal > 0) {
+                                { IconScheduleGlass(size = 14.dp) }
+                            } else null,
+                            onClick = onOpenMonthIncomes,
+                        )
+                    }
                     SummaryCard(
                         title = Strings.EXPENSES,
                         value = formatCurrency(state.totalExpense),
@@ -308,20 +342,22 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    SummaryCard(
-                        title = Strings.INCOMES,
-                        value = formatCurrency(state.totalIncome),
-                        backgroundColor = semantic.incomeCardBg,
-                        contentColor = semantic.incomeColor,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        subtitle = if (state.plannedIncomesTotal > 0) {
-                            Strings.PLANNED_AWAITING_INCOME.replace("%s", formatCurrency(state.plannedIncomesTotal))
-                        } else null,
-                        subtitleIcon = if (state.plannedIncomesTotal > 0) {
-                            { IconScheduleGlass(size = 14.dp) }
-                        } else null,
-                        onClick = onOpenMonthIncomes,
-                    )
+                    if (showIncomesCard) {
+                        SummaryCard(
+                            title = Strings.INCOMES,
+                            value = formatCurrency(state.totalIncome),
+                            backgroundColor = semantic.incomeCardBg,
+                            contentColor = semantic.incomeColor,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            subtitle = if (state.plannedIncomesTotal > 0) {
+                                Strings.PLANNED_AWAITING_INCOME.replace("%s", formatCurrency(state.plannedIncomesTotal))
+                            } else null,
+                            subtitleIcon = if (state.plannedIncomesTotal > 0) {
+                                { IconScheduleGlass(size = 14.dp) }
+                            } else null,
+                            onClick = onOpenMonthIncomes,
+                        )
+                    }
                     SummaryCard(
                         title = Strings.EXPENSES,
                         value = formatCurrency(state.totalExpense),

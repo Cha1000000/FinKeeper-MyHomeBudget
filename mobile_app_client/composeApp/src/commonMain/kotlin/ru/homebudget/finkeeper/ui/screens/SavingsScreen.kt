@@ -31,11 +31,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
 import ru.homebudget.finkeeper.data.model.SavingsGoal
 import ru.homebudget.finkeeper.ui.Strings
 import ru.homebudget.finkeeper.ui.components.AmountInputWithExpression
 import ru.homebudget.finkeeper.ui.components.AppButton
 import ru.homebudget.finkeeper.ui.components.AppTextField
+import ru.homebudget.finkeeper.ui.components.AuthorBadgePill
 import ru.homebudget.finkeeper.ui.components.ConfirmDialog
 import ru.homebudget.finkeeper.ui.components.EmptyState
 import ru.homebudget.finkeeper.ui.components.GlassyButtonStyle
@@ -45,6 +47,8 @@ import ru.homebudget.finkeeper.ui.components.ProgressBar
 import ru.homebudget.finkeeper.ui.components.ScreenErrorBanner
 import ru.homebudget.finkeeper.ui.components.ScreenHeader
 import ru.homebudget.finkeeper.ui.components.ServerUnreachableBanner
+import ru.homebudget.finkeeper.ui.components.VisibilityBadgePill
+import ru.homebudget.finkeeper.ui.components.VisibilityPickerRow
 import ru.homebudget.finkeeper.ui.theme.AppTheme
 import ru.homebudget.finkeeper.ui.viewmodel.SavingsState
 import ru.homebudget.finkeeper.util.evalAmount
@@ -54,8 +58,10 @@ import ru.homebudget.finkeeper.util.isDesktop
 @Composable
 fun SavingsScreen(
     state: SavingsState,
-    onCreateGoal: (String, Double) -> Unit,
-    onUpdateGoal: (Int, String?, Double?, Double?) -> Unit,
+    family: FamilyStatusResponse = FamilyStatusResponse.SOLO_DEFAULT,
+    currentUserId: Int = 0,
+    onCreateGoal: (String, Double, String) -> Unit,
+    onUpdateGoal: (Int, String?, Double?, Double?, String?) -> Unit,
     onDeleteGoal: (Int) -> Unit,
     onAddTransaction: (Int, Double) -> Unit,
     onRefresh: () -> Unit,
@@ -160,9 +166,17 @@ fun SavingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(spacing)
                     ) {
                         rowItems.forEach { goal ->
+                            val canMutate = family.canMutateEntity(
+                                visibility = goal.visibility,
+                                authorUserId = goal.authorUserId,
+                                currentUserId = currentUserId,
+                                isSavingsOrPlanned = true,
+                            )
                             Box(modifier = Modifier.weight(1f)) {
                                 SavingsGoalCard(
                                     goal = goal,
+                                    inFamily = family.inFamily,
+                                    canMutate = canMutate,
                                     onEdit = { editingGoal = goal },
                                     onDeposit = { transactionGoal = goal; isDeposit = true },
                                     onWithdraw = { transactionGoal = goal; isDeposit = false }
@@ -179,21 +193,27 @@ fun SavingsScreen(
     }
 
     if (showCreateDialog) {
+        val allowFamilyGoal = !family.inFamily || family.isOwner || family.permissions.canManageSavingsAndPlanned
         CreateGoalDialog(
+            inFamily = family.inFamily,
+            allowFamily = allowFamilyGoal,
             onDismiss = { showCreateDialog = false },
-            onConfirm = { name, target ->
-                onCreateGoal(name, target)
+            onConfirm = { name, target, visibility ->
+                onCreateGoal(name, target, visibility)
                 showCreateDialog = false
             }
         )
     }
 
     editingGoal?.let { goal ->
+        val allowFamilyGoal = !family.inFamily || family.isOwner || family.permissions.canManageSavingsAndPlanned
         EditGoalDialog(
             goal = goal,
+            inFamily = family.inFamily,
+            allowFamily = allowFamilyGoal,
             onDismiss = { editingGoal = null },
-            onSave = { name, target, current ->
-                onUpdateGoal(goal.id, name, target, current)
+            onSave = { name, target, current, visibility ->
+                onUpdateGoal(goal.id, name, target, current, visibility)
                 editingGoal = null
             },
             onDelete = {
@@ -230,6 +250,8 @@ fun SavingsScreen(
 @Composable
 private fun SavingsGoalCard(
     goal: SavingsGoal,
+    inFamily: Boolean = false,
+    canMutate: Boolean = true,
     onEdit: () -> Unit,
     onDeposit: () -> Unit,
     onWithdraw: () -> Unit
@@ -249,13 +271,23 @@ private fun SavingsGoalCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = goal.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                TextButton(onClick = onEdit) {
-                    Text(Strings.EDIT, style = MaterialTheme.typography.bodyMedium)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = goal.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (inFamily) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            VisibilityBadgePill(visibility = goal.visibility, inFamily = true)
+                            AuthorBadgePill(authorName = goal.authorName, inFamily = true)
+                        }
+                    }
+                }
+                if (canMutate) {
+                    TextButton(onClick = onEdit) {
+                        Text(Strings.EDIT, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
 
@@ -292,28 +324,30 @@ private fun SavingsGoalCard(
                 modifier = Modifier.padding(top = 4.dp)
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (canMutate) {
+                Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppButton(
-                    onClick = onDeposit,
-                    text = Strings.DEPOSIT,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    containerColor = semantic.incomeColor,
-                    contentColor = Color.White,
-                    style = GlassyButtonStyle.Glassy
-                )
-                AppButton(
-                    onClick = onWithdraw,
-                    text = Strings.WITHDRAW,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    containerColor = semantic.expenseColor,
-                    contentColor = Color.White,
-                    style = GlassyButtonStyle.Glassy
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppButton(
+                        onClick = onDeposit,
+                        text = Strings.DEPOSIT,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        containerColor = semantic.incomeColor,
+                        contentColor = Color.White,
+                        style = GlassyButtonStyle.Glassy
+                    )
+                    AppButton(
+                        onClick = onWithdraw,
+                        text = Strings.WITHDRAW,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        containerColor = semantic.expenseColor,
+                        contentColor = Color.White,
+                        style = GlassyButtonStyle.Glassy
+                    )
+                }
             }
         }
     }
@@ -321,15 +355,18 @@ private fun SavingsGoalCard(
 
 @Composable
 private fun CreateGoalDialog(
+    inFamily: Boolean = false,
+    allowFamily: Boolean = true,
     onDismiss: () -> Unit,
-    onConfirm: (String, Double) -> Unit
+    onConfirm: (String, Double, String) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var target by remember { mutableStateOf("") }
+    var visibility by remember(allowFamily) { mutableStateOf(if (allowFamily) "family" else "personal") }
     val parsedTarget = evalAmount(target)
     val submit: () -> Unit = {
         val t = parsedTarget
-        if (name.isNotBlank() && t != null && t > 0) onConfirm(name, t)
+        if (name.isNotBlank() && t != null && t > 0) onConfirm(name, t, visibility)
     }
 
     AlertDialog(
@@ -344,6 +381,12 @@ private fun CreateGoalDialog(
                     parsed = parsedTarget,
                     onSubmit = submit,
                     label = Strings.TARGET_AMOUNT,
+                )
+                VisibilityPickerRow(
+                    value = visibility,
+                    onChange = { visibility = it },
+                    inFamily = inFamily,
+                    allowFamily = allowFamily,
                 )
             }
         },
@@ -360,13 +403,16 @@ private fun CreateGoalDialog(
 @Composable
 private fun EditGoalDialog(
     goal: SavingsGoal,
+    inFamily: Boolean = false,
+    allowFamily: Boolean = true,
     onDismiss: () -> Unit,
-    onSave: (String?, Double?, Double?) -> Unit,
+    onSave: (String?, Double?, Double?, String?) -> Unit,
     onDelete: () -> Unit
 ) {
     var name by remember { mutableStateOf(goal.name) }
     var target by remember { mutableStateOf(goal.targetAmount.toLong().toString()) }
     var current by remember { mutableStateOf(goal.currentAmount.toLong().toString()) }
+    var visibility by remember { mutableStateOf(goal.visibility) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -385,6 +431,12 @@ private fun EditGoalDialog(
                     onValueChange = { current = it },
                     label = Strings.CURRENT_AMOUNT,
                     keyboardType = KeyboardType.Decimal
+                )
+                VisibilityPickerRow(
+                    value = visibility,
+                    onChange = { visibility = it },
+                    inFamily = inFamily,
+                    allowFamily = allowFamily || goal.visibility == "family",
                 )
                 // Непустую копилку удалить нельзя: её пополнения уже вычтены из «Свободно»
                 val canDelete = goal.currentAmount == 0.0
@@ -411,7 +463,8 @@ private fun EditGoalDialog(
                 onSave(
                     name.takeIf { it != goal.name },
                     evalAmount(target)?.takeIf { it != goal.targetAmount },
-                    evalAmount(current)?.takeIf { it != goal.currentAmount }
+                    evalAmount(current)?.takeIf { it != goal.currentAmount },
+                    visibility.takeIf { it != goal.visibility },
                 )
             }) { Text(Strings.SAVE) }
         },

@@ -453,6 +453,118 @@ class ApiClient(
         return response.body()
     }
 
+    // ── Family Access (Веха 3) ──
+
+    suspend fun getFamilyStatus(): FamilyStatusResponse {
+        val response = client.get("$baseUrl/family/status")
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun createFamilyGroup(name: String): FamilyMutationResponse {
+        val response =
+            client.post("$baseUrl/family/create") {
+                setBody(CreateFamilyRequest(name = name))
+            }
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun updateFamilySettings(
+        name: String? = null,
+        hiddenTotalsMode: String? = null,
+    ): FamilyMutationResponse {
+        val response =
+            client.put("$baseUrl/family/settings") {
+                setBody(UpdateFamilySettingsRequest(name = name, hiddenTotalsMode = hiddenTotalsMode))
+            }
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun updateFamilyRolePermissions(
+        role: String,
+        permissions: RolePermissionSet,
+    ): FamilyMutationResponse {
+        val body = if (role == "partner") {
+            UpdateRolePermissionsRequest(partner = permissions)
+        } else {
+            UpdateRolePermissionsRequest(member = permissions)
+        }
+        val response =
+            client.put("$baseUrl/family/role-permissions") {
+                setBody(body)
+            }
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun updateFamilyMember(
+        memberUserId: Int,
+        role: String? = null,
+        customPermissions: RolePermissionSet? = null,
+    ): FamilyMutationResponse {
+        val response =
+            client.put("$baseUrl/family/members/$memberUserId") {
+                setBody(UpdateFamilyMemberRequest(role = role, customPermissions = customPermissions))
+            }
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun removeFamilyMember(memberUserId: Int): FamilyMutationResponse {
+        val response = client.delete("$baseUrl/family/members/$memberUserId")
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun updateFamilyPersonalSharing(
+        sharing: PersonalSharingSettings,
+    ): FamilyMutationResponse {
+        val response =
+            client.put("$baseUrl/family/personal-sharing") {
+                setBody(sharing)
+            }
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun createFamilyInvite(role: String): CreateFamilyInviteResponse {
+        val response =
+            client.post("$baseUrl/family/invites") {
+                setBody(CreateFamilyInviteRequest(role = role))
+            }
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun revokeFamilyInvite(inviteId: Int): FamilyMutationResponse {
+        val response = client.delete("$baseUrl/family/invites/$inviteId")
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun joinFamilyByCode(code: String): FamilyMembershipEntitlementResponse {
+        val response =
+            client.post("$baseUrl/family/join") {
+                setBody(JoinFamilyRequest(code = code))
+            }
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun leaveFamilyGroup(): FamilyMembershipEntitlementResponse {
+        val response = client.post("$baseUrl/family/leave")
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun deleteFamilyGroup(): FamilyMembershipEntitlementResponse {
+        val response = client.delete("$baseUrl/family/group")
+        checkResponse(response)
+        return response.body()
+    }
+
     suspend fun getDeletedRecords(
         entityType: String? = null,
         since: String? = null,
@@ -485,12 +597,13 @@ class ApiClient(
         fixedAmount: Double? = null,
         autoDay: Int? = null,
         requireConfirm: Int? = null,
+        visibility: String? = null,
         operationId: String? = null,
     ): Category {
         val response =
             client.post("$baseUrl/categories") {
                 applyOperationId(operationId)
-                setBody(CreateCategoryRequest(name, isFixed, fixedAmount, autoDay, requireConfirm))
+                setBody(CreateCategoryRequest(name, isFixed, fixedAmount, autoDay, requireConfirm, visibility))
             }
         checkResponse(response)
         return response.body()
@@ -549,12 +662,13 @@ class ApiClient(
         fixedAmount: Double? = null,
         autoDay: Int? = null,
         requireConfirm: Int? = null,
+        visibility: String? = null,
         operationId: String? = null,
     ): IncomeSource {
         val response =
             client.post("$baseUrl/income_sources") {
                 applyOperationId(operationId)
-                setBody(CreateIncomeSourceRequest(name, isFixed, fixedAmount, autoDay, requireConfirm))
+                setBody(CreateIncomeSourceRequest(name, isFixed, fixedAmount, autoDay, requireConfirm, visibility))
             }
         checkResponse(response)
         return response.body()
@@ -636,11 +750,12 @@ class ApiClient(
         id: Int,
         amount: Double,
         operationId: String? = null,
+        visibility: String? = null,
     ): Income {
         val response =
             client.put("$baseUrl/incomes/$id") {
                 applyOperationId(operationId)
-                setBody(UpdateAmountRequest(amount))
+                setBody(UpdateAmountRequest(amount, visibility))
             }
         checkResponse(response)
         return response.body()
@@ -683,11 +798,12 @@ class ApiClient(
         amount: Double,
         comment: String? = null,
         operationId: String? = null,
+        visibility: String? = null,
     ): Expense {
         val response =
             client.put("$baseUrl/expenses/$id") {
                 applyOperationId(operationId)
-                setBody(UpdateExpenseRequest(amount, comment))
+                setBody(UpdateExpenseRequest(amount, comment, visibility))
             }
         checkResponse(response)
         return response.body()

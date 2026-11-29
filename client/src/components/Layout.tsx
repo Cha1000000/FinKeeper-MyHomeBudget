@@ -7,10 +7,10 @@ import type { SavingsGoal } from '../api';
 import { formatCurrency, readSavedMonthDate } from '../utils';
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, useFamily } from '../context/AuthContext';
 import { useWebSocket, useDataChanged } from '../hooks/useWebSocket';
 import ProPaywallModal from './ProPaywallModal';
-import { ProCrownIcon } from './ProIcons';
+import { ProCrownIcon, ProFamilyIcon } from './ProIcons';
 import {
     dismissSecurityOnboardingPrompt,
     markSecurityOnboardingPromptShown,
@@ -31,6 +31,7 @@ const Layout: React.FC = () => {
     const [sidebarRefreshError, setSidebarRefreshError] = useState<string | null>(null);
     const [isSecurityPromptDismissed, setIsSecurityPromptDismissed] = useState(false);
     const { user, entitlements, openPaywall, logout, uiSettings } = useAuth();
+    const { family, inFamily, permissions } = useFamily();
     const [isCollapsed, setIsCollapsed] = useState(() => Boolean(uiSettings?.autoCollapseSidebar));
     const [prevAutoCollapse, setPrevAutoCollapse] = useState(uiSettings?.autoCollapseSidebar);
     const [prevPathname, setPrevPathname] = useState('');
@@ -277,6 +278,16 @@ const Layout: React.FC = () => {
                         </div>
                     </div>
 
+                    {inFamily && family.group && (
+                        <NavLink
+                            to="/settings"
+                            className="mx-1 flex items-center gap-1.5 rounded-xl border border-emerald-300/30 bg-emerald-400/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-100 hover:bg-emerald-400/25 transition-colors truncate"
+                        >
+                            <ProFamilyIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{family.group.name}</span>
+                        </NavLink>
+                    )}
+
                     <p className="text-[10px] text-white/60 uppercase tracking-widest px-2 pt-2 border-t border-[var(--color-sidebar-divider)]">{currentMonth}</p>
 
                     {sidebarRefreshError ? (
@@ -294,10 +305,12 @@ const Layout: React.FC = () => {
                     ) : null}
 
                     <div className="bg-white/10 backdrop-blur-sm border border-[var(--color-sidebar-divider)] rounded-xl p-3 space-y-2 shadow-inner">
+                        {(!inFamily || permissions.savingsView) && (
                         <div className="flex justify-between items-center">
                             <span className="text-xs text-white/80">Всего активов</span>
                             <span className="text-sm font-bold text-white tracking-wide">{formatCurrency(totalAssets)}</span>
                         </div>
+                        )}
                         <div className="flex justify-between items-center">
                             <span className="text-xs text-white/80">Ресурс</span>
                             <span className="text-sm font-semibold text-white/90">

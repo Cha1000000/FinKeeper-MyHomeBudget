@@ -435,7 +435,7 @@ class DashboardViewModel(
             expenses
         }
         val visibleExpenses = realVisibleExpenses + autoExpenses
-        val totalVisibleExpense = visibleExpenses.sumOf { it.amount }
+        val totalVisibleExpense = summary?.visibleExpenses?.plus(autoExpensesTotal) ?: visibleExpenses.sumOf { it.amount }
         val available = maxOf(0.0, totalLimit - totalAllExpense)
         val breakdown = buildExpenseBreakdown(visibleExpenses, categories)
 

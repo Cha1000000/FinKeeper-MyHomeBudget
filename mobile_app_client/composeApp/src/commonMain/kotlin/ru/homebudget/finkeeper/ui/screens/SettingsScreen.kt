@@ -47,6 +47,9 @@ import org.koin.compose.koinInject
 import ru.homebudget.finkeeper.BuildConfig
 import ru.homebudget.finkeeper.data.model.BackupEntry
 import ru.homebudget.finkeeper.data.model.Entitlements
+import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
+import ru.homebudget.finkeeper.data.model.PersonalSharingSettings
+import ru.homebudget.finkeeper.data.model.RolePermissionSet
 import ru.homebudget.finkeeper.data.model.User
 import ru.homebudget.finkeeper.data.network.ServerLinkState
 import ru.homebudget.finkeeper.ui.Strings
@@ -58,6 +61,7 @@ import ru.homebudget.finkeeper.ui.components.AppButton
 import ru.homebudget.finkeeper.ui.components.AppTextField
 import ru.homebudget.finkeeper.ui.components.CollapsibleGlassyCard
 import ru.homebudget.finkeeper.ui.components.ConfirmDialog
+import ru.homebudget.finkeeper.ui.components.FamilySettingsSection
 import ru.homebudget.finkeeper.ui.components.GlassyButtonStyle
 import ru.homebudget.finkeeper.ui.components.GlassyCard
 import ru.homebudget.finkeeper.ui.components.IconDevicesGlass
@@ -77,6 +81,7 @@ fun SettingsScreen(
     state: SettingsState,
     user: User?,
     entitlements: Entitlements = Entitlements.FREE_DEFAULT,
+    family: FamilyStatusResponse = FamilyStatusResponse.SOLO_DEFAULT,
     username: String,
     onUpdateUsername: (String, () -> Unit) -> Unit,
     onUpdatePassword: (String, String, () -> Unit) -> Unit,
@@ -95,6 +100,17 @@ fun SettingsScreen(
     isPromoBusy: Boolean = false,
     promoError: String? = null,
     promoSuccessMessage: String? = null,
+    onCreateFamilyGroup: (String) -> Unit = {},
+    onJoinFamilyByCode: (String) -> Unit = {},
+    onUpdateFamilySettings: (String?, String?) -> Unit = { _, _ -> },
+    onUpdateFamilyRolePermissions: (String, RolePermissionSet) -> Unit = { _, _ -> },
+    onUpdateFamilyMemberRole: (Int, String) -> Unit = { _, _ -> },
+    onRemoveFamilyMember: (Int) -> Unit = {},
+    onUpdateFamilyPersonalSharing: (PersonalSharingSettings) -> Unit = {},
+    onCreateFamilyInvite: (String) -> Unit = {},
+    onRevokeFamilyInvite: (Int) -> Unit = {},
+    onLeaveFamilyGroup: () -> Unit = {},
+    onDissolveFamilyGroup: () -> Unit = {},
     onLogout: () -> Unit,
     onClearStatus: () -> Unit,
     onRetrySync: () -> Unit,
@@ -107,6 +123,7 @@ fun SettingsScreen(
     expandAccountProtection: Boolean = false,
 ) {
     // Разделы по умолчанию свёрнуты, чтобы экран оставался компактным
+    var familyExpanded by rememberSaveable { mutableStateOf(false) }
     var syncExpanded by rememberSaveable { mutableStateOf(false) }
     var profileExpanded by rememberSaveable { mutableStateOf(false) }
     var protectionExpanded by rememberSaveable { mutableStateOf(expandAccountProtection) }
@@ -181,6 +198,26 @@ fun SettingsScreen(
             onOpenPaywall = { onOpenPaywall(null) },
             onRedeemPromo = onRedeemPromo,
             onClearPromoFeedback = onClearPromoFeedback,
+        )
+
+        FamilySettingsSection(
+            family = family,
+            entitlements = entitlements,
+            expanded = familyExpanded,
+            onExpandedChange = { familyExpanded = it },
+            isBusy = state.isFamilyBusy,
+            onOpenPaywall = { feature -> onOpenPaywall(feature) },
+            onCreateGroup = onCreateFamilyGroup,
+            onJoinByCode = onJoinFamilyByCode,
+            onUpdateGroupSettings = onUpdateFamilySettings,
+            onUpdateRolePermissions = onUpdateFamilyRolePermissions,
+            onUpdateMemberRole = onUpdateFamilyMemberRole,
+            onRemoveMember = onRemoveFamilyMember,
+            onUpdatePersonalSharing = onUpdateFamilyPersonalSharing,
+            onCreateInvite = onCreateFamilyInvite,
+            onRevokeInvite = onRevokeFamilyInvite,
+            onLeaveGroup = onLeaveFamilyGroup,
+            onDissolveGroup = onDissolveFamilyGroup,
         )
 
         CollapsibleGlassyCard(
@@ -502,6 +539,8 @@ fun SettingsScreen(
             )
         }
 
+        val canManageBackups = !family.inFamily || family.isOwner
+        if (canManageBackups) {
         CollapsibleGlassyCard(
             title = Strings.DATA_MANAGEMENT,
             expanded = dataExpanded,
@@ -776,6 +815,27 @@ fun SettingsScreen(
                 contentColor = Color.White,
                 style = GlassyButtonStyle.Glassy,
             )
+        }
+        } else {
+            GlassyCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                baseColor = MaterialTheme.colorScheme.surface,
+                highlightColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = Strings.DATA_MANAGEMENT,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = Strings.FAMILY_BACKUPS_OWNER_ONLY,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         // Раздел: Активные устройства и сессии

@@ -3,17 +3,21 @@ import axios from 'axios';
 import { Plus, PiggyBank, ArrowDown, ArrowUp } from 'lucide-react';
 import classNames from 'classnames';
 import { getSavingsGoals, addSavingsGoal, updateSavingsGoal, deleteSavingsGoal, addSavingsTransaction, ensureMonth } from '../api';
-import type { SavingsGoal } from '../api';
+import type { SavingsGoal, VisibilityScope } from '../api';
 import { formatCurrency, evalAmount, isAmountExpression } from '../utils';
 import Modal from '../components/Modal';
 import PageState from '../components/PageState';
 import StatusBanner from '../components/StatusBanner';
 import { useDataChanged } from '../hooks/useWebSocket';
+import { useAuth, useFamily } from '../context/AuthContext';
+import { AuthorBadge, VisibilityBadge, VisibilityPicker } from '../components/VisibilitySelector';
 
 // Пополнения копилки уже вычтены из «Свободно» своих месяцев: при удалении непустой копилки её сумма пропала бы
 const GOAL_NOT_EMPTY_MESSAGE = 'Удалить можно только пустую копилку. Сначала снимите или переведите из неё средства.';
 
 const Savings: React.FC = () => {
+    const { user } = useAuth();
+    const { inFamily, permissions } = useFamily();
     const [goals, setGoals] = useState<SavingsGoal[]>([]);
     const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
     const [isTransModalOpen, setIsTransModalOpen] = useState(false);
@@ -22,6 +26,7 @@ const Savings: React.FC = () => {
     // New Goal State
     const [newGoalName, setNewGoalName] = useState('');
     const [newGoalTarget, setNewGoalTarget] = useState('');
+    const [goalVisibility, setGoalVisibility] = useState<VisibilityScope>('family');
     
     // Edit Goal State
     const [editingGoalId, setEditingGoalId] = useState<number | null>(null);
@@ -45,7 +50,15 @@ const Savings: React.FC = () => {
         setEditGoalCurrent('');
         setNewGoalName('');
         setNewGoalTarget('');
+        setGoalVisibility(inFamily && !permissions.canManageSavingsAndPlanned ? 'personal' : 'family');
         setModalError(null);
+    };
+
+    const canMutateGoal = (goal: SavingsGoal) => {
+        if (!inFamily) return true;
+        const vis = goal.visibility || 'family';
+        if (vis !== 'family') return goal.author_user_id === user?.id;
+        return permissions.canManageSavingsAndPlanned;
     };
 
     const loadData = async () => {
@@ -67,7 +80,7 @@ const Savings: React.FC = () => {
     }, []);
 
     // Refresh on WebSocket data changes
-    useDataChanged(['savings_goal', 'savings_transaction', 'all'], () => { void loadData(); });
+    useDataChanged(['savings_goal', 'savings_transaction', 'family', 'all'], () => { void loadData(); });
 
     const handleCreateGoal = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -81,7 +94,11 @@ const Savings: React.FC = () => {
         setModalError(null);
         setIsSubmitting(true);
         try {
-            await addSavingsGoal({ name: trimmedName, target_amount: targetAmount });
+            await addSavingsGoal({
+                name: trimmedName,
+                target_amount: targetAmount,
+                ...(inFamily ? { visibility: goalVisibility } : {}),
+            });
             setIsGoalModalOpen(false);
             resetGoalForm();
             void loadData();
@@ -95,11 +112,13 @@ const Savings: React.FC = () => {
     };
 
     const openEditGoal = (goal: SavingsGoal) => {
+        if (!canMutateGoal(goal)) return;
         setModalError(null);
         setEditingGoalId(goal.id);
         setEditGoalName(goal.name);
         setEditGoalTarget(goal.target_amount.toString());
         setEditGoalCurrent(goal.current_amount.toString());
+        setGoalVisibility(goal.visibility || 'family');
         setIsGoalModalOpen(true);
     };
 
@@ -119,7 +138,8 @@ const Savings: React.FC = () => {
             await updateSavingsGoal(editingGoalId, {
                 name: trimmedName,
                 target_amount: targetAmount,
-                current_amount: currentAmount
+                current_amount: currentAmount,
+                ...(inFamily ? { visibility: goalVisibility } : {}),
             });
             setIsGoalModalOpen(false);
             resetGoalForm();
@@ -302,12 +322,24 @@ const Savings: React.FC = () => {
                             ? Math.max(0, Math.min((goal.current_amount / goal.target_amount) * 100, 100))
                             : 0;
                         
+                        const mutable = canMutateGoal(goal);
                         return (
-                            <div key={goal.id} className="bg-[image:var(--color-savings-card-bg)] backdrop-blur-md rounded-3xl shadow-[0_8px_40px_rgba(16,185,129,0.08)] border border-[var(--color-savings-card-border)] p-6 flex flex-col justify-between h-full cursor-pointer hover:shadow-[0_15px_50px_rgba(16,185,129,0.15)] dark:hover:shadow-none hover:-translate-y-1 transition-all" onClick={() => openEditGoal(goal)}>
+                            <div key={goal.id} className={classNames(
+                                "bg-[image:var(--color-savings-card-bg)] backdrop-blur-md rounded-3xl shadow-[0_8px_40px_rgba(16,185,129,0.08)] border border-[var(--color-savings-card-border)] p-6 flex flex-col justify-between h-full transition-all",
+                                mutable ? "cursor-pointer hover:shadow-[0_15px_50px_rgba(16,185,129,0.15)] dark:hover:shadow-none hover:-translate-y-1" : ""
+                            )} onClick={() => mutable && openEditGoal(goal)}>
                                 <div className="mb-6">
-                                    <div className="flex justify-between items-start mb-3">
-                                        <h3 className="text-lg font-bold text-slate-800 dark:text-[var(--color-text-main)] leading-tight">{goal.name}</h3>
-                                        <div className="bg-slate-100/80 dark:bg-[var(--color-surface-soft)]/80 text-slate-600 dark:text-[var(--color-text-muted)] px-2.5 py-1 rounded-lg text-xs font-bold border border-slate-200/50 dark:border-[var(--color-border-strong)]/50 transition-colors">
+                                    <div className="flex justify-between items-start gap-2 mb-3">
+                                        <div className="space-y-1">
+                                            <h3 className="text-lg font-bold text-slate-800 dark:text-[var(--color-text-main)] leading-tight">{goal.name}</h3>
+                                            {inFamily && (
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <VisibilityBadge visibility={goal.visibility} />
+                                                    <AuthorBadge authorName={goal.author_name} />
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div className="bg-slate-100/80 dark:bg-[var(--color-surface-soft)]/80 text-slate-600 dark:text-[var(--color-text-muted)] px-2.5 py-1 rounded-lg text-xs font-bold border border-slate-200/50 dark:border-[var(--color-border-strong)]/50 transition-colors shrink-0">
                                             {progress.toFixed(0)}%
                                         </div>
                                     </div>
@@ -323,6 +355,7 @@ const Savings: React.FC = () => {
                                         ></div>
                                     </div>
 
+                                    {mutable && (
                                     <div className="grid grid-cols-2 gap-3">
                                         <button
                                             onClick={(e) => { e.stopPropagation(); openTransaction(goal.id, 'deposit'); }}
@@ -337,6 +370,7 @@ const Savings: React.FC = () => {
                                             <ArrowDown className="w-4 h-4" /> Снять
                                         </button>
                                     </div>
+                                    )}
                                 </div>
                             </div>
                         );
@@ -392,6 +426,13 @@ const Savings: React.FC = () => {
                                 placeholder="0"
                             />
                         </div>
+                    )}
+                    {inFamily && (
+                        <VisibilityPicker
+                            value={goalVisibility}
+                            onChange={setGoalVisibility}
+                            allowFamily={permissions.canManageSavingsAndPlanned}
+                        />
                     )}
                     {modalError ? (
                         <StatusBanner variant="error">

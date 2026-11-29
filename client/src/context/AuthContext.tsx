@@ -1,8 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
-import { exchangeSocialAuthCode, getBillingStatus, getMe, loginUser, registerUser } from '../api';
-import type { User, AuthData, Entitlements } from '../api';
+import { exchangeSocialAuthCode, getBillingStatus, getFamilyStatus, getMe, loginUser, registerUser } from '../api';
+import type { User, AuthData, Entitlements, FamilyStatusResponse } from '../api';
 import { refreshRememberedSession } from '../auth/sessionRecovery';
 import { readLocalStorageJson } from '../utils';
 import {
@@ -53,9 +53,35 @@ export const DEFAULT_FREE_ENTITLEMENTS: Entitlements = {
   },
 };
 
+export const DEFAULT_SOLO_FAMILY: FamilyStatusResponse = {
+  inFamily: false,
+  group: null,
+  role: null,
+  effectivePermissions: {
+    expensesView: 'all',
+    incomesView: 'all',
+    savingsView: true,
+    canAddExpenses: true,
+    canAddIncomes: true,
+    editDeleteScope: 'all',
+    canManageCategoriesAndBudgets: true,
+    canManageSavingsAndPlanned: true,
+  },
+  personalSharing: {
+    categories: { mode: 'none', allowedUserIds: [] },
+    incomes: { mode: 'none', allowedUserIds: [] },
+    expenses: { mode: 'none', allowedUserIds: [] },
+    savings: { mode: 'none', allowedUserIds: [] },
+  },
+  members: [],
+  invites: [],
+  maxMembers: 5,
+};
+
 interface AuthContextType {
   user: User | null;
   entitlements: Entitlements;
+  family: FamilyStatusResponse;
   isLoading: boolean;
   login: (data: AuthData) => Promise<void>;
   register: (data: AuthData) => Promise<void>;
@@ -63,6 +89,7 @@ interface AuthContextType {
   logout: () => void;
   updateUser: (data: Partial<User>) => void;
   refreshEntitlements: () => Promise<Entitlements | null>;
+  refreshFamily: () => Promise<FamilyStatusResponse | null>;
   isPaywallOpen: boolean;
   paywallFeature: string | null;
   openPaywall: (highlightFeature?: string) => void;
@@ -256,6 +283,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const refreshFamily = useCallback(async (): Promise<FamilyStatusResponse | null> => {
+    try {
+      const { data } = await getFamilyStatus();
+      setUser(prev => prev ? { ...prev, family: data } : null);
+      return data;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const openPaywall = useCallback((highlightFeature?: string) => {
     setPaywallFeature(highlightFeature ?? null);
     setIsPaywallOpen(true);
@@ -276,9 +313,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
+    const handleDataChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ entity?: string }>).detail;
+      if (detail?.entity === 'family') {
+        void refreshFamily();
+        void refreshEntitlements();
+      }
+    };
+
     window.addEventListener('ws:entitlement_updated', handleEntitlementUpdated);
-    return () => window.removeEventListener('ws:entitlement_updated', handleEntitlementUpdated);
-  }, [refreshEntitlements]);
+    window.addEventListener('ws:data_changed', handleDataChanged);
+    return () => {
+      window.removeEventListener('ws:entitlement_updated', handleEntitlementUpdated);
+      window.removeEventListener('ws:data_changed', handleDataChanged);
+    };
+  }, [refreshEntitlements, refreshFamily]);
 
   const updateUiSettings = (newSettings: Partial<UiSettings>) => {
     setUiSettings(prev => {
@@ -289,11 +338,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const entitlements = user?.entitlements ?? DEFAULT_FREE_ENTITLEMENTS;
+  const family = user?.family ?? DEFAULT_SOLO_FAMILY;
 
   return (
     <AuthContext.Provider value={{
       user,
       entitlements,
+      family,
       isLoading,
       login,
       register,
@@ -301,6 +352,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       logout,
       updateUser,
       refreshEntitlements,
+      refreshFamily,
       isPaywallOpen,
       paywallFeature,
       openPaywall,
@@ -331,5 +383,17 @@ export const useEntitlements = () => {
     openPaywall,
     closePaywall,
     refreshEntitlements,
+  };
+};
+
+export const useFamily = () => {
+  const { family, refreshFamily } = useAuth();
+  return {
+    family,
+    inFamily: family.inFamily,
+    role: family.role,
+    isOwner: !family.inFamily || family.role === 'owner',
+    permissions: family.effectivePermissions,
+    refreshFamily,
   };
 };
