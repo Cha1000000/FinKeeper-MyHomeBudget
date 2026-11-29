@@ -397,6 +397,9 @@ fun AppNavigation(
                                     settingsViewModel.loadBackups()
                                 }
                             }
+                        LaunchedEffect(Unit) {
+                            authViewModel.loadBillingPayments()
+                        }
                         SettingsScreen(
                             state = settingsState,
                             user = authState.user,
@@ -457,6 +460,7 @@ fun AppNavigation(
                             isPromoBusy = authState.isPaywallBusy,
                             promoError = if (!authState.isPaywallVisible) authState.paywallError else null,
                             promoSuccessMessage = if (!authState.isPaywallVisible) authState.paywallSuccessMessage else null,
+                            billingPayments = authState.billingPayments,
                             onCreateFamilyGroup = { name -> settingsViewModel.createFamilyGroup(name, onFamilyUpdated) },
                             onJoinFamilyByCode = { code -> settingsViewModel.joinFamilyByCode(code, onFamilyUpdated) },
                             onUpdateFamilySettings = { name, mode -> settingsViewModel.updateFamilySettings(name, mode, onFamilyUpdated) },
@@ -594,17 +598,36 @@ fun AppNavigation(
     }
 
     if (authState.isPaywallVisible) {
+        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
         ProPaywallDialog(
             entitlements = authState.entitlements,
             highlightedFeatureKey = authState.paywallFeatureKey,
             isBusy = authState.isPaywallBusy,
             errorMessage = authState.paywallError,
             successMessage = authState.paywallSuccessMessage,
+            plans = authState.billingPlans,
+            paymentsEnabled = authState.paymentsEnabled,
+            isSandbox = authState.isBillingSandbox,
+            pendingPaymentId = authState.pendingPaymentId,
+            pendingPaymentUrl = authState.pendingPaymentUrl,
+            onCreatePayment = { planId ->
+                authViewModel.createBillingPayment(planId) { confirmationUrl ->
+                    runCatching { uriHandler.openUri(confirmationUrl) }
+                }
+            },
+            onSyncPendingPayment = {
+                authViewModel.syncPendingPayment {
+                    dashboardViewModel.loadData(showLoader = false)
+                    settingsViewModel.loadBackups()
+                    settingsViewModel.loadSessions()
+                }
+            },
             onStartTrial = {
                 authViewModel.startFreeTrial {
                     dashboardViewModel.loadData(showLoader = false)
                     settingsViewModel.loadBackups()
                     settingsViewModel.loadSessions()
+                    authViewModel.loadBillingPayments()
                 }
             },
             onRedeemPromo = { code ->
@@ -612,6 +635,7 @@ fun AppNavigation(
                     dashboardViewModel.loadData(showLoader = false)
                     settingsViewModel.loadBackups()
                     settingsViewModel.loadSessions()
+                    authViewModel.loadBillingPayments()
                 }
             },
             onClearFeedback = { authViewModel.clearPaywallFeedback() },

@@ -1,7 +1,11 @@
 # План монетизации FinKeeper24 (`Семейный PRO`)
 
-**Статус:** Одобрен к поэтапной реализации (2026-11-26)  
-**Целевой тариф на лендинге:** `Семейный PRO` — `199 ₽ / мес` (дополнительно: годовой `1 490 ₽ / год`, опционально `3 490 ₽ Навсегда` на старте)
+**Статус:** Одобрен к поэтапной реализации (2026-11-26; Веха 1 и Веха 3 реализованы)  
+**Линейка тарифов `Семейный PRO` (разовые предоплаченные периоды без автосписаний):**
+- `month_1` — **1 месяц:** `199 ₽` (30 дней)
+- `month_3` — **3 месяца:** `588 ₽` (90 дней, ~196 ₽/мес)
+- `month_6` — **Полгода (6 месяцев):** `999 ₽` (180 дней, ~167 ₽/мес, выгода 16%)
+- `year_1` — **1 год (12 месяцев):** `1 989 ₽` (365 дней, ~166 ₽/мес, выгода 17%)
 
 ---
 
@@ -123,15 +127,64 @@
 
 ---
 
-### Веха 2 — Платёжный шлюз (ЮКасса / Робокасса + СБП + опционально RuStore Pay)
-1. **Интеграция в режиме песочницы (Sandbox без ожидания оформления самозанятости):**
-   - И в ЮКассе, и в Робокассе **тестовый магазин (test mode)** доступен сразу после регистрации в личном кабинете без статуса самозанятого.
-   - Перед стартом Вехи 2 сравним комиссии и удобство API ЮКассы vs Робокассы для самозанятых (НПД, авточеки в «Мой налог», СБП QR, карты `Мир`).
-2. **Серверный платёжный модуль (`server/routes/billing.js`):**
-   - `POST /api/billing/create-payment` (создание платежа на месяц / год / навсегда, возврат `confirmationUrl` / СБП-ссылки).
-   - `POST /api/billing/webhook` (проверка подписи/IP провайдера, идемпотентная обработка `payment.succeeded`, продление `subscriptions.expires_at`, WebSocket пуш `entitlement_updated`).
-3. **Боевое включение:**
-   - После оформления самозанятости Володей — простановка боевых ключей в `.env` на сервере и разблокировка кнопки покупки на лендинге `finkeeper24.ru`.
+### Веха 2 — Платёжный шлюз (Mock Sandbox + ЮKassa REST API v3, СБП / карты)
+
+**Принятые решения (2026-11-29):**
+- **Провайдер:** чистый интерфейс `PaymentProvider` с двумя реализациями: **`mock`** (локальный Sandbox для разработки и полного QA без ЛК) и **`yookassa`** (REST API v3, ставка на СБП ~0,7% и карты ~3,5%). Переключение через переменную окружения `BILLING_PROVIDER=mock|yookassa|disabled` (в `NODE_ENV=production` режим `mock` заблокирован).
+- **Модель оплаты:** разовые предоплаченные периоды **без автосписаний** (продление вручную + мягкое напоминание в UI за 5 дней до окончания подписки). При продлении активной подписки или триала дни **приплюсовываются** к текущему `expires_at` (`max(now, expires_at) + durationDays`).
+- **4 тарифа (единый серверный каталог `GET /api/billing/plans`):**
+  - `month_1` — **1 месяц** (`199 ₽`, 30 дней)
+  - `month_3` — **3 месяца** (`588 ₽`, 90 дней)
+  - `month_6` — **Полгода** (`999 ₽`, 180 дней)
+  - `year_1` — **1 год** (`1 989 ₽`, 365 дней)
+- **Оплата в KMP (Android / Desktop):** открытие `confirmationUrl` в системном браузере (`LocalUriHandler`), активация PRO мгновенно по вебхуку через WebSocket `entitlement_updated` + резервная проверка статуса платежа при возврате в приложение.
+
+#### 2.1. Пошаговый план реализации Вехи 2
+
+1. **Шаг 1 — Сервер (`server/`): провайдеры оплаты, сервис и роуты `/api/billing/*`**
+   - Расширение `server/config.js`: переменные `BILLING_PROVIDER` (`mock` в dev по умолчанию / `disabled` в prod без ключей), `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`, `YOOKASSA_WEBHOOK_ALLOW_IPS`, `BILLING_RETURN_URL_WEB`, `BILLING_RETURN_URL_APP`.
+   - Каталог тарифов и провайдеры в `server/services/billing/`:
+     - `plans.js` — единый каталог 4 тарифов (`month_1`, `month_3`, `month_6`, `year_1`) с `id`, `title`, `amountRub`, `durationDays`, `pricePerMonthRub`, `discountPercent`, `badge`.
+     - `providers/mockProvider.js` — локальный Sandbox: создаёт `pending`-платёж, отдаёт `confirmationUrl` на встроенную тестовую страницу `/api/billing/mock-checkout/:paymentId` с кнопками «Оплатить успешно (СБП / Карта)» и «Отменить платёж».
+     - `providers/yookassaProvider.js` — REST API v3: `POST https://api.yookassa.ru/v3/payments` (Basic Auth, `Idempotence-Key`, `capture: true`, `confirmation.type = 'redirect'`, `metadata: { userId, planId, transactionId }`) + `GET /v3/payments/{id}` для обязательной серверной верификации статуса перед активацией PRO.
+   - Сервис `server/services/billingService.js`:
+     - `createPayment(userId, planId, { clientPlatform, returnUrl })` — валидация тарифа (запрет покупки, если у пользователя уже `lifetime` или он участник чужой семьи с унаследованным PRO — с понятной подсказкой), создание записи `pending` в `billing_transactions`, вызов провайдера.
+     - `handlePaymentStatusSync(externalPaymentId, provider)` — **идемпотентная** транзакционная обработка: проверяет статус у провайдера; если `succeeded` и транзакция ещё не обработана → переводит в `succeeded`, продлевает `subscriptions.expires_at` от `max(now, currentExpiresAt) + durationDays`, сбрасывает `status = 'active'`, `source = provider`, рассылает `entitlement_updated` по WebSocket самому пользователю **и всем участникам его семейной группы**.
+     - `getUserPayments(userId)` — история платежей пользователя (последние 20 записей без `raw_payload`).
+   - Роуты в `server/routes/billing.js` (публичный вебхук и mock-checkout до `authenticateToken`, остальные — защищены):
+     - `GET /api/billing/plans` — каталог тарифов + `provider`, `paymentsEnabled`, `isSandbox`.
+     - `POST /api/billing/create-payment` (rate-limited) — создание платежа, возвращает `{ paymentId, externalPaymentId, status, confirmationUrl, provider, isSandbox }`.
+     - `GET /api/billing/payments` — история платежей текущего пользователя.
+     - `GET /api/billing/payments/:paymentId/sync` — принудительная синхронизация статуса `pending`-платежа с провайдером (резерв, если пользователь вернулся быстрее вебхука).
+     - `POST /api/billing/webhook/yookassa` — приём вебхуков `payment.succeeded` / `payment.canceled` (проверка IP allowlist в prod + обязательная перепроверка статуса через `GET /v3/payments/{id}`).
+     - `GET /api/billing/mock-checkout/:externalPaymentId` и `POST /api/billing/mock-checkout/:externalPaymentId/complete` — только при `BILLING_PROVIDER=mock` и `NODE_ENV !== 'production'`.
+   - Автотесты `server/test/monetization-m2-billing.test.js` (TDD): каталог 4 тарифов, создание платежа, успешное завершение и идемпотентность повторного вебхука (дни не начисляются дважды!), суммирование дней к существующему триалу/подписке, отмена платежа, наследование PRO участниками семьи после оплаты владельцем, запрет mock-роутов в prod, верификация ЮKassa-вебхука (с моком `fetch`).
+
+2. **Шаг 2 — Web-клиент (`client/`)**
+   - API-методы в `client/src/api/index.ts` (`getBillingPlans`, `createBillingPayment`, `getBillingPayments`, `syncBillingPayment`).
+   - Обновление `client/src/components/ProPaywallModal.tsx`:
+     - Выбор одного из **4 тарифов** (`199 ₽ / мес`, `588 ₽ / 3 мес`, `999 ₽ / 6 мес`, `1 989 ₽ / год`) с отображением цены за месяц и бейджа выгоды.
+     - Кнопка **«Оплатить через СБП или картой»** → создаёт платёж и перенаправляет на `confirmationUrl` (в Sandbox-режиме отображается пометка «Тестовый режим оплаты»).
+     - Кнопка 14-дневного триала (если `canStartTrial`) и ввод промокода остаются на месте.
+   - Обновление `client/src/pages/Settings.tsx`:
+     - Автоматическая обработка возврата после оплаты (`?billing_return=1&paymentId=...`) → вызов `syncBillingPayment`, обновление `AuthContext` и тост об успешной активации/продлении PRO.
+     - Компактный блок **«История платежей»** в карточке подписки (дата, тариф, сумма, статус).
+     - Мягкий баннер-напоминание о продлении за 5 дней до `expiresAt` (если не lifetime и не унаследовано от семьи).
+
+3. **Шаг 3 — KMP-клиент (`mobile_app_client/` — Android / Desktop / iOS)**
+   - DTO в `Models.kt` и методы в `ApiClient.kt` (`getBillingPlans`, `createBillingPayment`, `getBillingPayments`, `syncBillingPayment`).
+   - Обновление `SettingsViewModel.kt` (загрузка планов и истории платежей, создание платежа, отслеживание `pendingPaymentId` и синхронизация статуса при возврате из браузера).
+   - Обновление `ProPaywallDialog.kt`:
+     - Карточки выбора **4 тарифов** в стиле Liquid Glass (адаптивно 2×2 на мобильном и в ряд на десктопе).
+     - Кнопка оплаты открывает `confirmationUrl` через `LocalUriHandler.current.openUri(...)`, а в диалоге появляется состояние «Ожидание оплаты» с кнопкой **«Я оплатил — проверить статус»** (помимо авто-обновления по WebSocket `entitlement_updated`).
+   - Обновление `SettingsScreen.kt`: отображение истории платежей и мягкого напоминания о продлении за 5 дней до окончания подписки.
+
+4. **Шаг 4 — Верификация и сквозное ручное QA**
+   - `server`: `npm test` (все тесты, включая `monetization-m2-billing.test.js`).
+   - `client`: `npm run lint && npm run build`.
+   - `mobile_app_client`: `./gradlew :composeApp:desktopTest :composeApp:assembleDebug`.
+   - Ручное сквозное QA через `mock`-провайдер на всех 3 платформах: Web (Playwright), Desktop KMP и Android-эмулятор (`emulator-5554`): выбор тарифа → переход на mock-checkout → успешная оплата → мгновенное обновление PRO по WebSocket → проверка истории платежей и суммирования срока при повторной оплате.
+   - Инструкция по переключению на боевую ЮKassa в `.env` (после оформления самозанятости НПД Володей).
 
 ---
 

@@ -114,6 +114,79 @@ data class RedeemPromoRequest(
 )
 
 @Serializable
+data class BillingPlan(
+    val id: String,
+    val title: String,
+    val shortTitle: String = "",
+    val amountRub: Int,
+    val durationDays: Int,
+    val months: Int = 1,
+    val pricePerMonthRub: Int = 0,
+    val discountPercent: Int = 0,
+    val badge: String? = null,
+) {
+    companion object {
+        val DEFAULT_PLANS = listOf(
+            BillingPlan("month_1", "1 месяц", "1 мес", 199, 30, 1, 199, 0, null),
+            BillingPlan("month_3", "3 месяца", "3 мес", 588, 90, 3, 196, 2, null),
+            BillingPlan("month_6", "Полгода", "6 мес", 999, 180, 6, 167, 16, "Выгодно"),
+            BillingPlan("year_1", "1 год", "12 мес", 1989, 365, 12, 166, 17, "Максимум выгоды"),
+        )
+    }
+}
+
+@Serializable
+data class BillingCatalogResponse(
+    val provider: String = "disabled",
+    val paymentsEnabled: Boolean = false,
+    val isSandbox: Boolean = false,
+    val plans: List<BillingPlan> = BillingPlan.DEFAULT_PLANS,
+)
+
+@Serializable
+data class CreateBillingPaymentRequest(
+    val planId: String,
+    val clientPlatform: String = "android",
+)
+
+@Serializable
+data class CreateBillingPaymentResponse(
+    val paymentId: Int,
+    val externalPaymentId: String,
+    val planId: String,
+    val planTitle: String,
+    val amountRub: Int,
+    val status: String,
+    val confirmationUrl: String,
+    val provider: String,
+    val isSandbox: Boolean = false,
+)
+
+@Serializable
+data class BillingPaymentEntry(
+    val id: Int,
+    val provider: String,
+    val externalPaymentId: String? = null,
+    val planId: String,
+    val planTitle: String,
+    val amountRub: Double = 0.0,
+    val status: String,
+    val createdAt: String,
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class BillingPaymentsResponse(
+    val payments: List<BillingPaymentEntry> = emptyList(),
+)
+
+@Serializable
+data class SyncBillingPaymentResponse(
+    val payment: BillingPaymentEntry,
+    val entitlements: Entitlements = Entitlements.FREE_DEFAULT,
+)
+
+@Serializable
 data class PinBackupRequest(
     val isPinned: Boolean,
 )

@@ -1,6 +1,12 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Loader2, X } from 'lucide-react';
-import { redeemPromoCode, startFreeTrial } from '../api';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, CreditCard, Loader2, Sparkles, X } from 'lucide-react';
+import {
+    createBillingPayment,
+    getBillingPlans,
+    redeemPromoCode,
+    startFreeTrial,
+} from '../api';
+import type { BillingPlan } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
     ProBackupVaultIcon,
@@ -8,6 +14,7 @@ import {
     ProCrownIcon,
     ProDevicesIcon,
     ProExportSheetIcon,
+    ProFamilyIcon,
 } from './ProIcons';
 
 const FEATURE_TITLES: Record<string, string> = {
@@ -15,10 +22,26 @@ const FEATURE_TITLES: Record<string, string> = {
     extendedAnalytics: 'Глубокая аналитика за 12 месяцев и скорость трат',
     extendedBackups: 'Архив до 30 копий, закрепление и сохранение в файл',
     unlimitedDevices: 'Неограниченное число активных устройств',
+    familyAccess: 'Совместный семейный доступ до 5 участников',
 };
+
+const FALLBACK_PLANS: BillingPlan[] = [
+    { id: 'month_1', title: '1 месяц', shortTitle: '1 мес', amountRub: 199, durationDays: 30, months: 1, pricePerMonthRub: 199, discountPercent: 0, badge: null },
+    { id: 'month_3', title: '3 месяца', shortTitle: '3 мес', amountRub: 588, durationDays: 90, months: 3, pricePerMonthRub: 196, discountPercent: 2, badge: null },
+    { id: 'month_6', title: 'Полгода', shortTitle: '6 мес', amountRub: 999, durationDays: 180, months: 6, pricePerMonthRub: 167, discountPercent: 16, badge: 'Выгодно' },
+    { id: 'year_1', title: '1 год', shortTitle: '12 мес', amountRub: 1989, durationDays: 365, months: 12, pricePerMonthRub: 166, discountPercent: 17, badge: 'Максимум выгоды' },
+];
+
+const formatRub = (amount: number) => `${amount.toLocaleString('ru-RU')} ₽`;
 
 const ProPaywallModal: React.FC = () => {
     const { isPaywallOpen, paywallFeature, closePaywall, entitlements, updateUser } = useAuth();
+    const [plans, setPlans] = useState<BillingPlan[]>(FALLBACK_PLANS);
+    const [selectedPlanId, setSelectedPlanId] = useState<BillingPlan['id']>('year_1');
+    const [paymentsEnabled, setPaymentsEnabled] = useState(true);
+    const [isSandbox, setIsSandbox] = useState(false);
+    const [isCreatingPayment, setIsCreatingPayment] = useState(false);
+
     const [isActivatingTrial, setIsActivatingTrial] = useState(false);
     const [showPromoInput, setShowPromoInput] = useState(false);
     const [promoCode, setPromoCode] = useState('');
@@ -26,9 +49,33 @@ const ProPaywallModal: React.FC = () => {
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+    useEffect(() => {
+        if (!isPaywallOpen) return;
+        let cancelled = false;
+        getBillingPlans()
+            .then(({ data }) => {
+                if (cancelled) return;
+                if (Array.isArray(data.plans) && data.plans.length > 0) {
+                    setPlans(data.plans);
+                }
+                setPaymentsEnabled(Boolean(data.paymentsEnabled));
+                setIsSandbox(Boolean(data.isSandbox));
+            })
+            .catch(() => {
+                // Оставляем локальный фолбэк планов
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [isPaywallOpen]);
+
     if (!isPaywallOpen) return null;
 
     const highlightedTitle = paywallFeature ? FEATURE_TITLES[paywallFeature] : null;
+    const isLifetimePro = Boolean(entitlements.isLifetime || (entitlements.isPro && entitlements.expiresAt == null));
+    const isInheritedPro = Boolean(entitlements.inheritedFromFamily);
+    const canPurchase = !isLifetimePro && !isInheritedPro;
+    const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[plans.length - 1] || FALLBACK_PLANS[0];
 
     const handleStartTrial = async () => {
         setIsActivatingTrial(true);
@@ -50,7 +97,30 @@ const ProPaywallModal: React.FC = () => {
         }
     };
 
-    const isLifetimePro = Boolean(entitlements.isLifetime || (entitlements.isPro && entitlements.expiresAt == null));
+    const handleCreatePayment = async () => {
+        if (!selectedPlan || !canPurchase) return;
+        setIsCreatingPayment(true);
+        setErrorMessage(null);
+        setSuccessMessage(null);
+        try {
+            const returnUrl = `${window.location.origin}/settings`;
+            const { data } = await createBillingPayment({
+                planId: selectedPlan.id,
+                clientPlatform: 'web',
+                returnUrl,
+            });
+            if (data.confirmationUrl) {
+                window.location.assign(data.confirmationUrl);
+            } else {
+                setErrorMessage('Платёжный шлюз не вернул ссылку для оплаты.');
+            }
+        } catch (err: unknown) {
+            const e = err as { response?: { data?: { error?: string } } };
+            setErrorMessage(e.response?.data?.error || 'Не удалось создать платёж. Попробуйте позже.');
+        } finally {
+            setIsCreatingPayment(false);
+        }
+    };
 
     const handleClosePromoDialog = () => {
         if (isRedeemingPromo) return;
@@ -84,28 +154,34 @@ const ProPaywallModal: React.FC = () => {
 
     const features = [
         {
+            key: 'familyAccess',
+            icon: ProFamilyIcon,
+            title: 'Семейный доступ до 5 участников по 1 подписке',
+            desc: 'Общий бюджет с гибкими ролями, личными категориями, копилками и приватностью.',
+        },
+        {
             key: 'extendedAnalytics',
             icon: ProBurnFlameIcon,
             title: 'Глубокая аналитика за 12 мес и скорость трат',
-            desc: 'Динамика за год и более, средняя скорость трат в день и сравнение категорий с прошлым месяцем.',
+            desc: 'Динамика за год, средняя скорость трат в день и сравнение с прошлым месяцем.',
         },
         {
             key: 'exportReports',
             icon: ProExportSheetIcon,
             title: 'Экспорт отчётов в Excel (.xlsx) и CSV',
-            desc: 'Выгрузка сводки, доходов, расходов и копилок за месяц, квартал или год в один клик.',
+            desc: 'Выгрузка сводки, доходов, расходов и копилок за месяц, квартал или год.',
         },
         {
             key: 'extendedBackups',
             icon: ProBackupVaultIcon,
-            title: 'Расширенный архив до 30 копий и файлы',
-            desc: 'Закрепление важных точек восстановления от автоудаления и сохранение/загрузка копий на диск.',
+            title: 'До 30 резервных копий и сохранение в файл',
+            desc: 'Закрепление важных точек восстановления и экспорт/импорт копий на устройство.',
         },
         {
             key: 'unlimitedDevices',
             icon: ProDevicesIcon,
             title: 'Неограниченно устройств и контроль сессий',
-            desc: 'Синхронизация всех телефонов, ПК и браузеров семьи без лимита в 2 устройства.',
+            desc: 'Все телефоны, компьютеры и браузеры семьи без лимита в 2 устройства.',
         },
     ];
 
@@ -115,7 +191,7 @@ const ProPaywallModal: React.FC = () => {
             onClick={closePaywall}
         >
             <div
-                className="relative w-full max-w-xl rounded-3xl border border-emerald-500/30 bg-[var(--color-surface)] p-6 md:p-7 shadow-[0_24px_80px_rgba(0,0,0,0.45)] overflow-hidden transition-colors"
+                className="relative my-auto w-full max-w-2xl rounded-3xl border border-emerald-500/30 bg-[var(--color-surface)] p-6 md:p-7 shadow-[0_24px_80px_rgba(0,0,0,0.45)] overflow-hidden transition-colors"
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="pointer-events-none absolute -top-24 -right-24 h-56 w-56 rounded-full bg-emerald-500/15 blur-3xl" />
@@ -127,13 +203,18 @@ const ProPaywallModal: React.FC = () => {
                             <ProCrownIcon className="h-6 w-6" />
                         </div>
                         <div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                                 <span className="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">
                                     Семейный PRO
                                 </span>
                                 {entitlements.canStartTrial && (
                                     <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
                                         14 дней бесплатно
+                                    </span>
+                                )}
+                                {isSandbox && paymentsEnabled && canPurchase && (
+                                    <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                                        Sandbox
                                     </span>
                                 )}
                             </div>
@@ -159,44 +240,90 @@ const ProPaywallModal: React.FC = () => {
                     </div>
                 )}
 
-                {/* Блок тарифа */}
-                <div className="relative z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-surface-soft)]/80 px-4 py-3.5">
-                    <div>
-                        <div className="flex items-baseline gap-1.5">
-                            <span className="text-2xl font-extrabold tabular-nums text-slate-900 dark:text-[var(--color-text-main)]">199 ₽</span>
-                            <span className="text-xs font-medium text-slate-500 dark:text-[var(--color-text-muted)]">/ месяц после триала</span>
-                        </div>
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[var(--color-text-muted)]">
-                            Весь базовый учёт доходов, расходов, лимитов и копилок всегда остаётся бесплатным
-                        </p>
+                {entitlements.isPro && (
+                    <div className="relative z-10 mt-4 flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                        <span className="flex items-center gap-2">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            {isInheritedPro
+                                ? `Семейный PRO активен от владельца семьи${entitlements.familyOwnerName ? ` (${entitlements.familyOwnerName})` : ''}`
+                                : entitlements.isTrial
+                                    ? `Триал Семейный PRO активен (осталось ${entitlements.daysRemaining ?? 0} дн.) — при оплате дни суммируются`
+                                    : isLifetimePro
+                                        ? 'Подписка Семейный PRO активна навсегда'
+                                        : `Подписка Семейный PRO активна (осталось ${entitlements.daysRemaining ?? 0} дн.) — можно продлить заранее`}
+                        </span>
                     </div>
-                    <span className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                        Без привязки карты
-                    </span>
-                </div>
+                )}
 
-                {/* Список преимуществ */}
-                <div className="relative z-10 mt-5 space-y-2.5">
+                {/* Сетка 4 тарифов (разовая оплата без автосписаний) */}
+                {canPurchase && (
+                    <div className="relative z-10 mt-4 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[var(--color-text-muted)]">
+                                Выберите период (разовая оплата, без автосписаний)
+                            </p>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                            {plans.map((plan) => {
+                                const isSelected = plan.id === selectedPlan.id;
+                                return (
+                                    <button
+                                        key={plan.id}
+                                        type="button"
+                                        onClick={() => {
+                                            setSelectedPlanId(plan.id);
+                                            setErrorMessage(null);
+                                        }}
+                                        className={`relative flex flex-col items-start justify-between rounded-2xl border p-3.5 text-left transition-all ${
+                                            isSelected
+                                                ? 'border-emerald-500 bg-emerald-500/12 ring-2 ring-emerald-500/25 shadow-sm'
+                                                : 'border-[var(--color-border-default)] bg-[var(--color-surface-soft)]/60 hover:border-emerald-500/40'
+                                        }`}
+                                    >
+                                        {plan.badge && (
+                                            <span className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                                                <Sparkles className="h-2.5 w-2.5" />
+                                                {plan.discountPercent > 0 ? `−${plan.discountPercent}%` : plan.badge}
+                                            </span>
+                                        )}
+                                        <span className="text-xs font-bold text-slate-600 dark:text-[var(--color-text-muted)]">
+                                            {plan.title}
+                                        </span>
+                                        <span className="mt-1 text-lg font-extrabold tabular-nums text-slate-900 dark:text-[var(--color-text-main)]">
+                                            {formatRub(plan.amountRub)}
+                                        </span>
+                                        <span className="mt-0.5 text-[11px] font-medium tabular-nums text-slate-500 dark:text-[var(--color-text-muted)]">
+                                            {plan.pricePerMonthRub} ₽ / мес
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+
+                {/* Компактный список преимуществ */}
+                <div className="relative z-10 mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {features.map((item) => {
                         const IconComponent = item.icon;
                         const isHighlighted = paywallFeature === item.key;
                         return (
                             <div
                                 key={item.key}
-                                className={`flex items-start gap-3.5 rounded-2xl border p-3.5 transition-colors ${
+                                className={`flex items-start gap-3 rounded-2xl border p-3 transition-colors ${
                                     isHighlighted
                                         ? 'border-emerald-500/50 bg-emerald-500/10'
                                         : 'border-[var(--color-border-default)] bg-[var(--color-surface-soft)]/50'
                                 }`}
                             >
-                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300">
-                                    <IconComponent className="h-5 w-5" />
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300">
+                                    <IconComponent className="h-4 w-4" />
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-bold text-slate-800 dark:text-[var(--color-text-main)]">
+                                    <p className="text-xs font-bold text-slate-800 dark:text-[var(--color-text-main)]">
                                         {item.title}
                                     </p>
-                                    <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-[var(--color-text-muted)]">
+                                    <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-[var(--color-text-muted)]">
                                         {item.desc}
                                     </p>
                                 </div>
@@ -218,45 +345,57 @@ const ProPaywallModal: React.FC = () => {
                     </div>
                 )}
 
-                {/* Главная кнопка действия */}
-                <div className="relative z-10 mt-5 space-y-3">
-                    {entitlements.canStartTrial ? (
+                {/* Кнопки действий */}
+                <div className="relative z-10 mt-5 space-y-2.5">
+                    {canPurchase && paymentsEnabled && (
+                        <button
+                            type="button"
+                            onClick={handleCreatePayment}
+                            disabled={isCreatingPayment || isActivatingTrial}
+                            className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-5 py-3.5 text-sm font-bold text-white shadow-[0_10px_28px_rgba(16,185,129,0.35)] transition-all hover:opacity-95 disabled:opacity-60"
+                        >
+                            {isCreatingPayment ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                                <CreditCard className="h-4 w-4" />
+                            )}
+                            <span>
+                                {isCreatingPayment
+                                    ? 'Переход к оплате...'
+                                    : entitlements.isPro
+                                        ? `Продлить на ${selectedPlan.title} — ${formatRub(selectedPlan.amountRub)} (СБП / Карта)`
+                                        : `Оплатить ${formatRub(selectedPlan.amountRub)} за ${selectedPlan.title} (СБП / Карта)`}
+                            </span>
+                        </button>
+                    )}
+
+                    {canPurchase && !paymentsEnabled && (
+                        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
+                            Онлайн-оплата временно отключена на сервере. Вы можете использовать 14-дневный триал или промокод ниже.
+                        </div>
+                    )}
+
+                    {entitlements.canStartTrial && (
                         <button
                             type="button"
                             onClick={handleStartTrial}
-                            disabled={isActivatingTrial}
-                            className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-5 py-3.5 text-sm font-bold text-white shadow-[0_10px_28px_rgba(16,185,129,0.35)] transition-all hover:opacity-95 disabled:opacity-60"
+                            disabled={isActivatingTrial || isCreatingPayment}
+                            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-5 py-3 text-sm font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/18 transition-colors disabled:opacity-60"
                         >
                             {isActivatingTrial ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />
                             ) : (
-                                <ProCrownIcon className="h-5 w-5" />
+                                <ProCrownIcon className="h-4 w-4" />
                             )}
                             <span>
                                 {isActivatingTrial
                                     ? 'Активируем пробный период...'
-                                    : 'Включить 14 дней PRO бесплатно'}
+                                    : 'Включить 14 дней PRO бесплатно (без карты)'}
                             </span>
                         </button>
-                    ) : entitlements.isPro ? (
-                        <div className="flex items-center justify-between rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-                            <span className="flex items-center gap-2">
-                                <CheckCircle2 className="h-4 w-4" />
-                                {entitlements.isTrial
-                                    ? `Триал Семейный PRO активен (осталось ${entitlements.daysRemaining ?? 0} дн.)`
-                                    : entitlements.isLifetime || entitlements.expiresAt == null
-                                        ? 'Подписка Семейный PRO активна навсегда'
-                                        : `Подписка Семейный PRO активна (${entitlements.daysRemaining ?? 0} дн.)`}
-                            </span>
-                        </div>
-                    ) : (
-                        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
-                            14-дневный пробный период уже был использован. Онлайн-оплата картами «Мир» и через СБП (199 ₽/мес) подключается — пока вы можете активировать промокод ниже.
-                        </div>
                     )}
 
-                    {/* Промокод */}
-                    {!isLifetimePro && (
+                    {!isLifetimePro && !isInheritedPro && (
                         <div className="pt-1 text-center">
                             <button
                                 type="button"

@@ -398,6 +398,49 @@ export interface BillingMutationResponse {
     entitlements: Entitlements;
 }
 
+export interface BillingPlan {
+    id: 'month_1' | 'month_3' | 'month_6' | 'year_1';
+    title: string;
+    shortTitle: string;
+    amountRub: number;
+    durationDays: number;
+    months: number;
+    pricePerMonthRub: number;
+    discountPercent: number;
+    badge: string | null;
+}
+
+export interface BillingCatalogResponse {
+    provider: 'mock' | 'yookassa' | 'disabled';
+    paymentsEnabled: boolean;
+    isSandbox: boolean;
+    plans: BillingPlan[];
+}
+
+export interface CreateBillingPaymentResponse {
+    paymentId: number;
+    externalPaymentId: string;
+    planId: string;
+    planTitle: string;
+    amountRub: number;
+    status: string;
+    confirmationUrl: string;
+    provider: string;
+    isSandbox: boolean;
+}
+
+export interface BillingPaymentEntry {
+    id: number;
+    provider: string;
+    externalPaymentId: string | null;
+    planId: string;
+    planTitle: string;
+    amountRub: number;
+    status: 'pending' | 'succeeded' | 'canceled' | 'refunded' | string;
+    createdAt: string;
+    updatedAt: string;
+}
+
 export interface AnalyticsCategoryComparison {
     categoryId: number;
     categoryName: string;
@@ -468,6 +511,12 @@ export const revokeUserSession = (sessionId: number) =>
     api.delete<{ success: boolean; id: number }>(`/user/sessions/${sessionId}`);
 
 export const getBillingStatus = () => api.get<{ entitlements: Entitlements }>('/billing/status');
+export const getBillingPlans = () => api.get<BillingCatalogResponse>('/billing/plans');
+export const createBillingPayment = (data: { planId: string; clientPlatform?: string; returnUrl?: string }) =>
+    api.post<CreateBillingPaymentResponse>('/billing/create-payment', data);
+export const getBillingPayments = () => api.get<{ payments: BillingPaymentEntry[] }>('/billing/payments');
+export const syncBillingPayment = (paymentId: number) =>
+    api.get<{ payment: BillingPaymentEntry; entitlements: Entitlements }>(`/billing/payments/${paymentId}/sync`);
 export const startFreeTrial = () => api.post<BillingMutationResponse>('/billing/start-trial');
 export const redeemPromoCode = (code: string) => api.post<BillingMutationResponse>('/billing/redeem-promo', { code });
 

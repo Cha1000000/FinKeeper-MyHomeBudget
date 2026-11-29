@@ -55,15 +55,27 @@ app.use(helmet({
     crossOriginResourcePolicy: false,
 }));
 
-app.use(cors({
-    origin(origin, callback) {
-        if (!origin || allowedOrigins.includes(origin)) {
-            callback(null, true);
-            return;
-        }
-        callback(new Error('Origin not allowed by CORS'));
-    },
-    credentials: true,
+app.use(cors((req, callback) => {
+    if (
+        req.path.startsWith('/api/billing/webhook/') ||
+        (!isProduction && req.path.startsWith('/api/billing/mock-checkout/'))
+    ) {
+        callback(null, { origin: false });
+        return;
+    }
+    const origin = req.headers.origin;
+    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+    const isSameOrigin = Boolean(
+        origin &&
+        host &&
+        (origin === `${proto}://${host}` || origin === `http://${host}` || origin === `https://${host}`)
+    );
+    if (!origin || isSameOrigin || allowedOrigins.includes(origin)) {
+        callback(null, { origin: true, credentials: true });
+        return;
+    }
+    callback(new Error('Origin not allowed by CORS'));
 }));
 
 app.use(express.json({ limit: jsonBodyLimit }));

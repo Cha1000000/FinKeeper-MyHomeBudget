@@ -13,6 +13,8 @@ import ru.homebudget.finkeeper.data.analytics.AnalyticsEvents
 import ru.homebudget.finkeeper.data.analytics.AnalyticsTracker
 import ru.homebudget.finkeeper.data.analytics.NoOpAnalyticsTracker
 import ru.homebudget.finkeeper.data.model.AuthData
+import ru.homebudget.finkeeper.data.model.BillingPaymentEntry
+import ru.homebudget.finkeeper.data.model.BillingPlan
 import ru.homebudget.finkeeper.data.model.DebugTokenPreview
 import ru.homebudget.finkeeper.data.model.Entitlements
 import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
@@ -44,6 +46,12 @@ data class AuthState(
     val isPaywallBusy: Boolean = false,
     val paywallError: String? = null,
     val paywallSuccessMessage: String? = null,
+    val billingPlans: List<BillingPlan> = BillingPlan.DEFAULT_PLANS,
+    val paymentsEnabled: Boolean = true,
+    val isBillingSandbox: Boolean = false,
+    val billingPayments: List<BillingPaymentEntry> = emptyList(),
+    val pendingPaymentId: Int? = null,
+    val pendingPaymentUrl: String? = null,
 )
 
 class AuthViewModel(
@@ -78,6 +86,9 @@ class AuthViewModel(
                 isPaywallBusy = false,
                 paywallError = null,
                 paywallSuccessMessage = null,
+                billingPayments = emptyList(),
+                pendingPaymentId = null,
+                pendingPaymentUrl = null,
             )
     }
 
@@ -708,6 +719,7 @@ class AuthViewModel(
             paywallError = null,
             paywallSuccessMessage = null,
         )
+        loadBillingCatalog()
     }
 
     fun closePaywall() {
@@ -717,6 +729,8 @@ class AuthViewModel(
             paywallFeatureKey = null,
             paywallError = null,
             paywallSuccessMessage = null,
+            pendingPaymentId = null,
+            pendingPaymentUrl = null,
         )
     }
 
@@ -725,6 +739,127 @@ class AuthViewModel(
             paywallError = null,
             paywallSuccessMessage = null,
         )
+    }
+
+    fun loadBillingCatalog() {
+        viewModelScope.launch {
+            try {
+                val catalog = apiClient.getBillingPlans()
+                _state.value = _state.value.copy(
+                    billingPlans = catalog.plans.ifEmpty { BillingPlan.DEFAULT_PLANS },
+                    paymentsEnabled = catalog.paymentsEnabled,
+                    isBillingSandbox = catalog.isSandbox,
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun loadBillingPayments() {
+        viewModelScope.launch {
+            try {
+                val res = apiClient.getBillingPayments()
+                _state.value = _state.value.copy(billingPayments = res.payments)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun createBillingPayment(
+        planId: String,
+        onConfirmationUrlReady: (String) -> Unit,
+    ) {
+        if (_state.value.isPaywallBusy) return
+        _state.value = _state.value.copy(
+            isPaywallBusy = true,
+            paywallError = null,
+            paywallSuccessMessage = null,
+        )
+        viewModelScope.launch {
+            try {
+                val res = apiClient.createBillingPayment(planId = planId, clientPlatform = "app")
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    pendingPaymentId = res.paymentId,
+                    pendingPaymentUrl = res.confirmationUrl,
+                )
+                onConfirmationUrlReady(res.confirmationUrl)
+                loadBillingPayments()
+            } catch (e: ApiException) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = e.message,
+                )
+            } catch (_: Exception) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = Strings.CONNECTION_ERROR,
+                )
+            }
+        }
+    }
+
+    fun syncPendingPayment(onActivated: (Entitlements) -> Unit = {}) {
+        val paymentId = _state.value.pendingPaymentId ?: return
+        if (_state.value.isPaywallBusy) return
+        _state.value = _state.value.copy(
+            isPaywallBusy = true,
+            paywallError = null,
+            paywallSuccessMessage = null,
+        )
+        viewModelScope.launch {
+            try {
+                val res = apiClient.syncBillingPayment(paymentId)
+                val uid = _state.value.user?.id?.toLong() ?: tokenStorage.userId
+                if (uid > 0L) {
+                    tokenStorage.saveCachedEntitlements(uid, res.entitlements)
+                }
+                loadBillingPayments()
+                when (res.payment.status) {
+                    "succeeded" -> {
+                        _state.value = _state.value.copy(
+                            entitlements = res.entitlements,
+                            user = _state.value.user?.copy(entitlements = res.entitlements),
+                            isPaywallBusy = false,
+                            pendingPaymentId = null,
+                            pendingPaymentUrl = null,
+                            paywallSuccessMessage = Strings.PRO_BILLING_PAID_SUCCESS,
+                        )
+                        onActivated(res.entitlements)
+                        delay(900)
+                        _state.value = _state.value.copy(
+                            isPaywallVisible = false,
+                            paywallFeatureKey = null,
+                            paywallSuccessMessage = null,
+                        )
+                    }
+                    "canceled" -> {
+                        _state.value = _state.value.copy(
+                            isPaywallBusy = false,
+                            pendingPaymentId = null,
+                            pendingPaymentUrl = null,
+                            paywallError = Strings.PRO_BILLING_CANCELED_NOTE,
+                        )
+                    }
+                    else -> {
+                        _state.value = _state.value.copy(
+                            isPaywallBusy = false,
+                            paywallError = Strings.PRO_BILLING_STILL_PENDING,
+                        )
+                    }
+                }
+            } catch (e: ApiException) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = e.message,
+                )
+            } catch (_: Exception) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = Strings.CONNECTION_ERROR,
+                )
+            }
+        }
     }
 
     fun refreshEntitlements() {
@@ -739,6 +874,7 @@ class AuthViewModel(
                     entitlements = status.entitlements,
                     user = _state.value.user?.copy(entitlements = status.entitlements),
                 )
+                loadBillingPayments()
             } catch (_: Exception) {
             }
         }

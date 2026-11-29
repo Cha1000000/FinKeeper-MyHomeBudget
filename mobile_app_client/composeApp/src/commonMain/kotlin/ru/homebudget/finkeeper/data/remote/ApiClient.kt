@@ -453,6 +453,36 @@ class ApiClient(
         return response.body()
     }
 
+    suspend fun getBillingPlans(): BillingCatalogResponse {
+        val response = client.get("$baseUrl/billing/plans")
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun createBillingPayment(
+        planId: String,
+        clientPlatform: String = "app",
+    ): CreateBillingPaymentResponse {
+        val response =
+            client.post("$baseUrl/billing/create-payment") {
+                setBody(CreateBillingPaymentRequest(planId = planId, clientPlatform = clientPlatform))
+            }
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun getBillingPayments(): BillingPaymentsResponse {
+        val response = client.get("$baseUrl/billing/payments")
+        checkResponse(response)
+        return response.body()
+    }
+
+    suspend fun syncBillingPayment(paymentId: Int): SyncBillingPaymentResponse {
+        val response = client.get("$baseUrl/billing/payments/$paymentId/sync")
+        checkResponse(response)
+        return response.body()
+    }
+
     // ── Family Access (Веха 3) ──
 
     suspend fun getFamilyStatus(): FamilyStatusResponse {

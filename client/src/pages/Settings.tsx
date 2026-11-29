@@ -5,18 +5,20 @@ import {
     createManualBackup,
     exportBackupJson,
     getBackupEntries,
+    getBillingPayments,
     getUserSessions,
     importBackupJson,
     redeemPromoCode,
     requestEmailVerification,
     restoreBackup,
     revokeUserSession,
+    syncBillingPayment,
     togglePinBackup,
     updatePassword,
     updateUserEmail,
     updateUsername,
 } from '../api';
-import type { BackupEntry, UserSessionEntry } from '../api';
+import type { BackupEntry, BillingPaymentEntry, UserSessionEntry } from '../api';
 import { useAuth, useEntitlements, useFamily } from '../context/AuthContext';
 import Modal from '../components/Modal';
 import PageState from '../components/PageState';
@@ -56,6 +58,8 @@ const Settings: React.FC = () => {
     const [showInlinePromo, setShowInlinePromo] = useState(false);
     const [inlinePromoCode, setInlinePromoCode] = useState('');
     const [isRedeemingInlinePromo, setIsRedeemingInlinePromo] = useState(false);
+    const [payments, setPayments] = useState<BillingPaymentEntry[]>([]);
+    const [showPaymentsHistory, setShowPaymentsHistory] = useState(false);
     
     const [modalType, setModalType] = useState<'restore' | 'rename' | 'password' | 'logout' | 'import_json' | null>(null);
     const [statusMessage, setStatusMessage] = useState<{type: 'success' | 'error', text: string} | null>(null);
@@ -130,6 +134,15 @@ const Settings: React.FC = () => {
         }
     }, []);
 
+    const loadPayments = useCallback(async () => {
+        try {
+            const { data } = await getBillingPayments();
+            setPayments(data.payments || []);
+        } catch (error) {
+            console.error('Failed to load billing payments:', error);
+        }
+    }, []);
+
     useEffect(() => {
         if (isFamilyOwner) {
             void loadBackups();
@@ -137,7 +150,55 @@ const Settings: React.FC = () => {
             setBackups([]);
         }
         void loadSessions();
-    }, [loadBackups, loadSessions, entitlements.isPro, isFamilyOwner]);
+        void loadPayments();
+    }, [loadBackups, loadSessions, loadPayments, entitlements.isPro, isFamilyOwner]);
+
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('billing_return') !== '1') return;
+        const rawPaymentId = params.get('paymentId');
+        const paymentId = rawPaymentId ? Number(rawPaymentId) : NaN;
+        const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+        window.history.replaceState({}, '', cleanUrl);
+
+        if (!Number.isInteger(paymentId) || paymentId <= 0) return;
+
+        let cancelled = false;
+        syncBillingPayment(paymentId)
+            .then(({ data }) => {
+                if (cancelled) return;
+                updateUser({ entitlements: data.entitlements });
+                void loadPayments();
+                if (data.payment.status === 'succeeded') {
+                    setStatusMessage({
+                        type: 'success',
+                        text: `Оплата тарифа «${data.payment.planTitle}» прошла успешно! Семейный PRO активен.`,
+                    });
+                } else if (data.payment.status === 'canceled') {
+                    setStatusMessage({
+                        type: 'error',
+                        text: 'Оплата была отменена. Подписка не изменилась.',
+                    });
+                } else {
+                    setStatusMessage({
+                        type: 'success',
+                        text: 'Платёж ещё обрабатывается — статус подписки обновится автоматически.',
+                    });
+                }
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setStatusMessage({
+                        type: 'error',
+                        text: 'Не удалось автоматически проверить статус оплаты. Обновите страницу через минуту.',
+                    });
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [loadPayments, updateUser]);
 
     const closeModal = () => {
         if (!isLoading) {
@@ -594,6 +655,21 @@ const Settings: React.FC = () => {
                         </form>
                     )}
 
+                    {entitlements.isPro && !entitlements.isLifetime && !entitlements.inheritedFromFamily && entitlements.daysRemaining != null && entitlements.daysRemaining <= 5 && (
+                        <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+                            <span>
+                                До окончания подписки <strong>Семейный PRO</strong> осталось <strong>{entitlements.daysRemaining} дн.</strong> Продлите заранее — автосписаний нет, а дни суммируются.
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => openPaywall()}
+                                className="rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600 transition-colors"
+                            >
+                                Продлить
+                            </button>
+                        </div>
+                    )}
+
                     <div className="relative z-10 mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-surface-soft)]/70 px-4 py-3">
                             <p className="text-xs font-medium text-slate-500 dark:text-[var(--color-text-muted)]">Облачный архив копий</p>
@@ -620,6 +696,61 @@ const Settings: React.FC = () => {
                             </p>
                         </div>
                     </div>
+
+                    {payments.length > 0 && (
+                        <div className="relative z-10 mt-4 border-t border-[var(--color-border-default)]/70 pt-4">
+                            <button
+                                type="button"
+                                onClick={() => setShowPaymentsHistory((prev) => !prev)}
+                                className="text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                            >
+                                {showPaymentsHistory
+                                    ? 'Скрыть историю платежей и активаций'
+                                    : `История платежей и активаций (${payments.length})`}
+                            </button>
+                            {showPaymentsHistory && (
+                                <div className="mt-3 space-y-2">
+                                    {payments.map((payment) => {
+                                        const statusLabel = payment.status === 'succeeded'
+                                            ? 'Оплачено'
+                                            : payment.status === 'canceled'
+                                                ? 'Отменён'
+                                                : payment.status === 'refunded'
+                                                    ? 'Возврат'
+                                                    : 'Ожидает';
+                                        const statusTone = payment.status === 'succeeded'
+                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                            : payment.status === 'canceled'
+                                                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+                                        return (
+                                            <div
+                                                key={payment.id}
+                                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--color-border-default)] bg-[var(--color-surface-soft)]/60 px-3.5 py-2.5 text-xs"
+                                            >
+                                                <div className="min-w-0">
+                                                    <span className="font-bold text-slate-800 dark:text-[var(--color-text-main)]">
+                                                        {payment.planTitle}
+                                                    </span>
+                                                    <span className="ml-2 text-slate-500 dark:text-[var(--color-text-muted)]">
+                                                        {formatBackupDate(payment.createdAt)}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-bold tabular-nums text-slate-800 dark:text-[var(--color-text-main)]">
+                                                        {payment.amountRub > 0 ? `${payment.amountRub.toLocaleString('ru-RU')} ₽` : '0 ₽'}
+                                                    </span>
+                                                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${statusTone}`}>
+                                                        {statusLabel}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 {/* Семейный доступ, права ролей и видимость личных финансов */}

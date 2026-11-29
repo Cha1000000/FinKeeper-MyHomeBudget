@@ -100,6 +100,7 @@ fun SettingsScreen(
     isPromoBusy: Boolean = false,
     promoError: String? = null,
     promoSuccessMessage: String? = null,
+    billingPayments: List<ru.homebudget.finkeeper.data.model.BillingPaymentEntry> = emptyList(),
     onCreateFamilyGroup: (String) -> Unit = {},
     onJoinFamilyByCode: (String) -> Unit = {},
     onUpdateFamilySettings: (String?, String?) -> Unit = { _, _ -> },
@@ -195,6 +196,7 @@ fun SettingsScreen(
             isPromoBusy = isPromoBusy,
             promoError = promoError,
             promoSuccessMessage = promoSuccessMessage,
+            billingPayments = billingPayments,
             onOpenPaywall = { onOpenPaywall(null) },
             onRedeemPromo = onRedeemPromo,
             onClearPromoFeedback = onClearPromoFeedback,
@@ -1167,6 +1169,7 @@ private fun ProSubscriptionCard(
     isPromoBusy: Boolean,
     promoError: String?,
     promoSuccessMessage: String?,
+    billingPayments: List<ru.homebudget.finkeeper.data.model.BillingPaymentEntry> = emptyList(),
     onOpenPaywall: () -> Unit,
     onRedeemPromo: (String) -> Unit,
     onClearPromoFeedback: () -> Unit,
@@ -1174,6 +1177,7 @@ private fun ProSubscriptionCard(
     val emeraldAccent = Color(0xFF10B981)
     val amberAccent = Color(0xFFF59E0B)
     var showPromoDialog by remember { mutableStateOf(false) }
+    var showPaymentsHistory by remember { mutableStateOf(false) }
 
     LaunchedEffect(promoSuccessMessage, showPromoDialog) {
         if (showPromoDialog && promoSuccessMessage != null) {
@@ -1222,6 +1226,10 @@ private fun ProSubscriptionCard(
                     )
                     entitlements.isLifetime || (entitlements.isPro && entitlements.expiresAt == null) -> ProPillBadge(
                         text = Strings.PRO_LIFETIME_BADGE,
+                        accentColor = emeraldAccent,
+                    )
+                    entitlements.isPro && entitlements.daysRemaining != null -> ProPillBadge(
+                        text = Strings.PRO_ACTIVE_DAYS_FORMAT.replace("%1\$d", entitlements.daysRemaining.toString()),
                         accentColor = emeraldAccent,
                     )
                     entitlements.isPro -> ProPillBadge(
@@ -1273,6 +1281,26 @@ private fun ProSubscriptionCard(
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                 )
             }
+            if (entitlements.isPro && !entitlements.isLifetime && !entitlements.inheritedFromFamily && (entitlements.daysRemaining ?: 99) <= 5) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(amberAccent.copy(alpha = 0.14f))
+                        .border(1.dp, amberAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        text = Strings.PRO_BILLING_EXPIRING_SOON_FORMAT.replace(
+                            "%1\$d",
+                            (entitlements.daysRemaining ?: 0).toString(),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+
             if (!showPromoDialog && promoSuccessMessage != null) {
                 Text(
                     text = promoSuccessMessage,
@@ -1280,6 +1308,80 @@ private fun ProSubscriptionCard(
                     fontWeight = FontWeight.SemiBold,
                     color = emeraldAccent,
                 )
+            }
+
+            if (billingPayments.isNotEmpty()) {
+                Text(
+                    text = if (showPaymentsHistory) {
+                        Strings.PRO_BILLING_HISTORY_HIDE
+                    } else {
+                        Strings.PRO_BILLING_HISTORY_SHOW_FORMAT.replace("%1\$d", billingPayments.size.toString())
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = emeraldAccent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showPaymentsHistory = !showPaymentsHistory }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+                if (showPaymentsHistory) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        billingPayments.forEach { payment ->
+                            val statusLabel = when (payment.status) {
+                                "succeeded" -> Strings.PRO_BILLING_STATUS_SUCCEEDED
+                                "canceled" -> Strings.PRO_BILLING_STATUS_CANCELED
+                                "refunded" -> Strings.PRO_BILLING_STATUS_REFUNDED
+                                else -> Strings.PRO_BILLING_STATUS_PENDING
+                            }
+                            val statusColor = when (payment.status) {
+                                "succeeded" -> emeraldAccent
+                                "canceled" -> MaterialTheme.colorScheme.error
+                                else -> amberAccent
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = payment.planTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = ru.homebudget.finkeeper.util.formatDateTime(payment.createdAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = ru.homebudget.finkeeper.util.formatCurrency(payment.amountRub),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = statusLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = statusColor,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -89,6 +89,13 @@ const familyJoinRateLimiter = createRateLimiter({
     message: 'Слишком много попыток ввода кода приглашения. Попробуйте позже.',
 });
 
+const billingCreatePaymentRateLimiter = createRateLimiter({
+    scope: 'billing_create_payment',
+    max: 20,
+    windowMs: config.rateLimitWindowMs,
+    message: 'Слишком много попыток создания платежа. Попробуйте через несколько минут.',
+});
+
 // Periodic cleanup of expired rate-limit buckets to prevent memory leaks
 setInterval(() => {
     const now = Date.now();
@@ -111,4 +118,5 @@ module.exports = {
     passwordRecoveryConfirmRateLimiter,
     promoRedeemRateLimiter,
     familyJoinRateLimiter,
+    billingCreatePaymentRateLimiter,
 };

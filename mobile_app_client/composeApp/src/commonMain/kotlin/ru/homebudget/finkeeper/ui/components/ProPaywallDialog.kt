@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -45,8 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import ru.homebudget.finkeeper.data.model.BillingPlan
 import ru.homebudget.finkeeper.data.model.Entitlements
 import ru.homebudget.finkeeper.ui.Strings
+import ru.homebudget.finkeeper.util.formatCurrency
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -56,15 +59,28 @@ fun ProPaywallDialog(
     isBusy: Boolean,
     errorMessage: String?,
     successMessage: String?,
+    plans: List<BillingPlan> = BillingPlan.DEFAULT_PLANS,
+    paymentsEnabled: Boolean = true,
+    isSandbox: Boolean = false,
+    pendingPaymentId: Int? = null,
+    pendingPaymentUrl: String? = null,
+    onCreatePayment: (String) -> Unit = {},
+    onSyncPendingPayment: () -> Unit = {},
     onStartTrial: () -> Unit,
     onRedeemPromo: (String) -> Unit,
     onClearFeedback: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var showPromoDialog by remember { mutableStateOf(false) }
+    val effectivePlans = plans.ifEmpty { BillingPlan.DEFAULT_PLANS }
+    var selectedPlanId by remember { mutableStateOf("year_1") }
+    val selectedPlan = effectivePlans.find { it.id == selectedPlanId } ?: effectivePlans.last()
+    val uriHandler = LocalUriHandler.current
     val emeraldAccent = Color(0xFF10B981)
     val amberAccent = Color(0xFFF59E0B)
     val isLifetimePro = entitlements.isLifetime || (entitlements.isPro && entitlements.expiresAt == null)
+    val isInheritedPro = entitlements.inheritedFromFamily
+    val canPurchase = !isLifetimePro && !isInheritedPro
 
     Dialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
@@ -125,6 +141,12 @@ fun ProPaywallDialog(
                                         accentColor = amberAccent,
                                     )
                                 }
+                                if (isSandbox && paymentsEnabled && canPurchase) {
+                                    ProPillBadge(
+                                        text = Strings.PRO_BILLING_SANDBOX_BADGE,
+                                        accentColor = amberAccent,
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
@@ -146,41 +168,100 @@ fun ProPaywallDialog(
                         }
                     }
 
-                    // Цена и условия
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                                RoundedCornerShape(16.dp),
-                            )
-                            .padding(14.dp),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = Strings.PRO_PRICE_LABEL,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                ProPillBadge(
-                                    text = Strings.PRO_NO_CARD_BADGE,
-                                    accentColor = emeraldAccent,
-                                )
-                            }
+                    // Выбор одного из 4 тарифов (разовая оплата без автосписаний)
+                    if (canPurchase) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = Strings.PRO_FREE_NOTE,
-                                style = MaterialTheme.typography.bodySmall,
+                                text = Strings.PRO_BILLING_SELECT_PLAN,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            val rows = effectivePlans.chunked(2)
+                            rows.forEach { rowPlans ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    rowPlans.forEach { plan ->
+                                        val isSelected = plan.id == selectedPlan.id
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(
+                                                    if (isSelected) {
+                                                        emeraldAccent.copy(alpha = 0.14f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
+                                                    },
+                                                )
+                                                .border(
+                                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                                    color = if (isSelected) {
+                                                        emeraldAccent
+                                                    } else {
+                                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                                                    },
+                                                    shape = RoundedCornerShape(16.dp),
+                                                )
+                                                .clickable(enabled = !isBusy) {
+                                                    selectedPlanId = plan.id
+                                                    onClearFeedback()
+                                                }
+                                                .padding(12.dp),
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = plan.title,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                    )
+                                                    if (plan.discountPercent >= 10) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(999.dp))
+                                                                .background(emeraldAccent.copy(alpha = 0.2f))
+                                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = "−${plan.discountPercent}%",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = emeraldAccent,
+                                                                maxLines = 1,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    text = formatCurrency(plan.amountRub.toDouble()),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                )
+                                                Text(
+                                                    text = Strings.PRO_BILLING_PER_MONTH_FORMAT.replace(
+                                                        "%1\$d",
+                                                        plan.pricePerMonthRub.toString(),
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -229,57 +310,131 @@ fun ProPaywallDialog(
                         )
                     }
 
-                    when {
-                        entitlements.canStartTrial -> {
-                            AppButton(
-                                text = Strings.PRO_START_TRIAL_CTA,
-                                onClick = onStartTrial,
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                enabled = !isBusy,
-                                isLoading = isBusy,
-                                containerColor = emeraldAccent,
-                                contentColor = Color.White,
-                                style = GlassyButtonStyle.Solid,
-                                textStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                shape = RoundedCornerShape(14.dp),
+                    if (entitlements.isPro) {
+                        val badgeText = when {
+                            isInheritedPro -> Strings.PRO_ACTIVE_BADGE
+                            entitlements.isTrial -> Strings.PRO_TRIAL_ACTIVE_FORMAT.replace(
+                                "%1\$d",
+                                (entitlements.daysRemaining ?: 0).toString(),
                             )
+                            isLifetimePro -> Strings.PRO_LIFETIME_BADGE
+                            entitlements.daysRemaining != null -> Strings.PRO_ACTIVE_DAYS_FORMAT.replace(
+                                "%1\$d",
+                                entitlements.daysRemaining.toString(),
+                            )
+                            else -> Strings.PRO_ACTIVE_BADGE
                         }
-                        entitlements.isPro -> {
-                            val badgeText = when {
-                                entitlements.isTrial -> Strings.PRO_TRIAL_ACTIVE_FORMAT.replace(
-                                    "%1\$d",
-                                    (entitlements.daysRemaining ?: 0).toString(),
-                                )
-                                entitlements.isLifetime || entitlements.expiresAt == null -> Strings.PRO_LIFETIME_BADGE
-                                else -> Strings.PRO_ACTIVE_BADGE
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(emeraldAccent.copy(alpha = 0.14f))
-                                    .border(1.dp, emeraldAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                    .padding(12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = badgeText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = emeraldAccent,
-                                )
-                            }
-                        }
-                        else -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(emeraldAccent.copy(alpha = 0.14f))
+                                .border(1.dp, emeraldAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Text(
-                                text = Strings.PRO_TRIAL_ALREADY_USED_NOTE,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = badgeText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = emeraldAccent,
                             )
                         }
                     }
 
-                    if (!isLifetimePro) {
+                    if (pendingPaymentId != null && canPurchase) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(amberAccent.copy(alpha = 0.12f))
+                                .border(1.dp, amberAccent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                .padding(14.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = Strings.PRO_BILLING_PENDING_TITLE,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = Strings.PRO_BILLING_PENDING_DESC,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                AppButton(
+                                    text = Strings.PRO_BILLING_CHECK_STATUS,
+                                    onClick = onSyncPendingPayment,
+                                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                                    enabled = !isBusy,
+                                    isLoading = isBusy,
+                                    containerColor = emeraldAccent,
+                                    contentColor = Color.White,
+                                    style = GlassyButtonStyle.Solid,
+                                    textStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                if (!pendingPaymentUrl.isNullOrBlank()) {
+                                    TextButton(
+                                        onClick = { runCatching { uriHandler.openUri(pendingPaymentUrl) } },
+                                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                                    ) {
+                                        Text(
+                                            text = Strings.PRO_BILLING_OPEN_AGAIN,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (canPurchase && paymentsEnabled) {
+                        val payText = if (entitlements.isPro) {
+                            Strings.PRO_BILLING_EXTEND_FORMAT
+                                .replace("%1\$s", selectedPlan.title)
+                                .replace("%2\$s", formatCurrency(selectedPlan.amountRub.toDouble()))
+                        } else {
+                            Strings.PRO_BILLING_PAY_FORMAT
+                                .replace("%1\$s", formatCurrency(selectedPlan.amountRub.toDouble()))
+                                .replace("%2\$s", selectedPlan.title)
+                        }
+                        AppButton(
+                            text = payText,
+                            onClick = { onCreatePayment(selectedPlan.id) },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            enabled = !isBusy,
+                            isLoading = isBusy,
+                            containerColor = emeraldAccent,
+                            contentColor = Color.White,
+                            style = GlassyButtonStyle.Solid,
+                            textStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                    } else if (canPurchase) {
+                        Text(
+                            text = Strings.PRO_BILLING_DISABLED_NOTE,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    if (entitlements.canStartTrial) {
+                        AppButton(
+                            text = Strings.PRO_START_TRIAL_CTA,
+                            onClick = onStartTrial,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            enabled = !isBusy,
+                            isLoading = isBusy,
+                            containerColor = emeraldAccent.copy(alpha = 0.16f),
+                            contentColor = emeraldAccent,
+                            style = GlassyButtonStyle.Glassy,
+                            textStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                    }
+
+                    if (canPurchase) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                             TextButton(
                                 onClick = {
