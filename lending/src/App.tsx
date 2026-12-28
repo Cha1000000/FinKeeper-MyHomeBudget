@@ -14,6 +14,22 @@ import { FeatureIcon } from './components/FeatureIcon'
 import { StepCard } from './components/StepCard'
 import { AccordionItem } from './components/AccordionItem'
 
+declare global {
+  interface Window {
+    ym?: (counterId: number, action: string, target: string, params?: Record<string, string>) => void;
+  }
+}
+
+const METRIKA_ID = 114875687;
+
+function trackGoal(goal: string, params?: Record<string, string>) {
+  try {
+    window.ym?.(METRIKA_ID, 'reachGoal', goal, params);
+  } catch {
+    // Ignore analytics failures in restricted browsers
+  }
+}
+
 const ASSETS = {
   webDashboard: imgWebDashboard,
   mobileDashboard: imgMobileDashboard,
@@ -62,38 +78,42 @@ const PlatformLogo = ({ name }: { name: string }) => {
   );
 };
 
-const PlatformLink = ({ icon: Icon, title, desc, url, primary = false, badge }: { icon: LucideIcon; title: string; desc: string; url: string; primary?: boolean; badge?: string }) => (
-  <motion.a 
-    href={url}
-    target="_blank"
-    rel="noopener noreferrer"
-    whileHover={{ scale: 1.02, y: -4 }}
-    whileTap={{ scale: 0.98 }}
-    className={`group relative flex items-center gap-5 p-4 sm:p-5 rounded-2xl border transition-all duration-500 h-full min-h-[44px] ${
-      primary 
-        ? 'bg-emerald-base/10 border-emerald-base/30 hover:bg-emerald-base/15 hover:border-emerald-base/50 shadow-[0_20px_40px_-15px_rgba(16,185,129,0.1)] hover:shadow-[0_30px_60px_-15px_rgba(16,185,129,0.25)]' 
-        : 'bg-glass-bg border-glass-border hover:bg-white/5 hover:border-white/20 shadow-2xl shadow-black/20 hover:shadow-emerald-base/5'
-    }`}
-  >
-    {badge && (
-      <div className="absolute -top-3 right-4 px-2 py-1 rounded-full bg-emerald-base text-[9px] font-bold text-main-bg uppercase tracking-wider shadow-lg shadow-emerald-base/20 z-20">
-        {badge}
+const PlatformLink = ({ icon: Icon, title, desc, url, primary = false, badge, onClick }: { icon: LucideIcon; title: string; desc: string; url: string; primary?: boolean; badge?: string; onClick?: () => void }) => {
+  const isExternal = url.startsWith('http');
+  return (
+    <motion.a 
+      href={url}
+      target={isExternal ? '_blank' : undefined}
+      rel={isExternal ? 'noopener noreferrer' : undefined}
+      onClick={onClick}
+      whileHover={{ scale: 1.02, y: -4 }}
+      whileTap={{ scale: 0.98 }}
+      className={`group relative flex items-center gap-5 p-4 sm:p-5 rounded-2xl border transition-all duration-500 h-full min-h-[44px] ${
+        primary 
+          ? 'bg-emerald-base/10 border-emerald-base/30 hover:bg-emerald-base/15 hover:border-emerald-base/50 shadow-[0_20px_40px_-15px_rgba(16,185,129,0.1)] hover:shadow-[0_30px_60px_-15px_rgba(16,185,129,0.25)]' 
+          : 'bg-glass-bg border-glass-border hover:bg-white/5 hover:border-white/20 shadow-2xl shadow-black/20 hover:shadow-emerald-base/5'
+      }`}
+    >
+      {badge && (
+        <div className="absolute -top-3 right-4 px-2 py-1 rounded-full bg-emerald-base text-[9px] font-bold text-main-bg uppercase tracking-wider shadow-lg shadow-emerald-base/20 z-20">
+          {badge}
+        </div>
+      )}
+      <div className={`p-3.5 rounded-xl flex-shrink-0 transition-all duration-500 group-hover:scale-110 group-hover:rotate-3 ${
+        primary 
+          ? 'bg-gradient-to-br from-emerald-400 to-emerald-600 text-main-bg shadow-[0_0_20px_rgba(16,185,129,0.4)]' 
+          : 'bg-white/5 text-white border border-white/10 group-hover:border-emerald-base/30 group-hover:text-emerald-base'
+      }`}>
+        <Icon size={24} strokeWidth={primary ? 2.5 : 1.5} />
       </div>
-    )}
-    <div className={`p-3.5 rounded-xl flex-shrink-0 transition-all duration-500 group-hover:scale-110 group-hover:rotate-3 ${
-      primary 
-        ? 'bg-gradient-to-br from-emerald-400 to-emerald-600 text-main-bg shadow-[0_0_20px_rgba(16,185,129,0.4)]' 
-        : 'bg-white/5 text-white border border-white/10 group-hover:border-emerald-base/30 group-hover:text-emerald-base'
-    }`}>
-      <Icon size={24} strokeWidth={primary ? 2.5 : 1.5} />
-    </div>
-    <div className="flex-1 min-w-0">
-      <h4 className="font-display font-bold text-lg leading-tight mb-1 text-white group-hover:text-emerald-base transition-colors duration-300">{title}</h4>
-      <p className="text-slate-text/70 text-[13px] leading-snug group-hover:text-slate-text transition-colors duration-300">{desc}</p>
-    </div>
-    <ChevronRight className={`transition-all duration-300 group-hover:translate-x-1 ${primary ? 'text-emerald-base' : 'text-slate-text/40 group-hover:text-emerald-base'}`} size={20} />
-  </motion.a>
-);
+      <div className="flex-1 min-w-0">
+        <h4 className="font-display font-bold text-lg leading-tight mb-1 text-white group-hover:text-emerald-base transition-colors duration-300">{title}</h4>
+        <p className="text-slate-text/70 text-[13px] leading-snug group-hover:text-slate-text transition-colors duration-300">{desc}</p>
+      </div>
+      <ChevronRight className={`transition-all duration-300 group-hover:translate-x-1 ${primary ? 'text-emerald-base' : 'text-slate-text/40 group-hover:text-emerald-base'}`} size={20} />
+    </motion.a>
+  );
+};
 
 
 const PricingCard = ({ 
@@ -103,7 +123,8 @@ const PricingCard = ({
   recommended = false, 
   icon: Icon,
   disabled = false,
-  href 
+  href,
+  onCtaClick
 }: { 
   title: string; 
   price: string; 
@@ -112,6 +133,7 @@ const PricingCard = ({
   icon: LucideIcon;
   disabled?: boolean;
   href?: string;
+  onCtaClick?: () => void;
 }) => (
   <motion.div
     variants={fadeUpVariants}
@@ -162,6 +184,7 @@ const PricingCard = ({
         href={href}
         target="_blank"
         rel="noopener noreferrer"
+        onClick={onCtaClick}
         className={`w-full py-4 min-h-[44px] rounded-2xl font-display font-bold transition-all duration-300 flex items-center justify-center gap-2 ${
           recommended
             ? 'bg-emerald-base text-main-bg hover:bg-emerald-400 shadow-lg shadow-emerald-base/20'
@@ -418,10 +441,10 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3 flex-shrink-0">
-            <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="hidden sm:inline-flex items-center justify-center px-4 py-2 min-h-[40px] rounded-full text-slate-text hover:text-white hover:bg-white/5 transition-all font-display font-semibold text-sm">
+            <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" onClick={() => trackGoal('open_web_click', { source: 'navbar' })} className="hidden sm:inline-flex items-center justify-center px-4 py-2 min-h-[40px] rounded-full text-slate-text hover:text-white hover:bg-white/5 transition-all font-display font-semibold text-sm">
               Войти
             </a>
-            <a href="#download" className="inline-flex items-center justify-center px-4 sm:px-5 py-2 min-h-[40px] sm:min-h-[42px] rounded-full bg-emerald-base/15 hover:bg-emerald-base/25 text-emerald-300 border border-emerald-base/30 backdrop-blur-md transition-all font-display font-semibold text-xs sm:text-sm">
+            <a href="#download" onClick={() => trackGoal('downloads_scroll_click', { source: 'navbar' })} className="inline-flex items-center justify-center px-4 sm:px-5 py-2 min-h-[40px] sm:min-h-[42px] rounded-full bg-emerald-base/15 hover:bg-emerald-base/25 text-emerald-300 border border-emerald-base/30 backdrop-blur-md transition-all font-display font-semibold text-xs sm:text-sm">
               Скачать
             </a>
           </div>
@@ -461,10 +484,10 @@ export default function App() {
               </motion.p>
               
               <motion.div variants={fadeUpVariants} className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
-                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto px-8 sm:px-10 py-4 sm:py-5 rounded-2xl bg-emerald-base text-main-bg font-display font-bold hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.3)] hover:-translate-y-1 flex items-center justify-center gap-3">
+                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" onClick={() => trackGoal('open_web_click', { source: 'hero' })} className="w-full sm:w-auto px-8 sm:px-10 py-4 sm:py-5 rounded-2xl bg-emerald-base text-main-bg font-display font-bold hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.3)] hover:-translate-y-1 flex items-center justify-center gap-3">
                   Начать вести бюджет <ArrowUpRight size={22} />
                 </a>
-                <a href="#download" className="w-full sm:w-auto px-8 sm:px-10 py-4 sm:py-5 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all font-display font-semibold flex items-center justify-center gap-3 backdrop-blur-md">
+                <a href="#download" onClick={() => trackGoal('downloads_scroll_click', { source: 'hero' })} className="w-full sm:w-auto px-8 sm:px-10 py-4 sm:py-5 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all font-display font-semibold flex items-center justify-center gap-3 backdrop-blur-md">
                   Скачать приложение <Download size={22} />
                 </a>
               </motion.div>
@@ -632,6 +655,7 @@ export default function App() {
                 href="https://app.finkeeper24.ru"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackGoal('open_web_click', { source: 'pain' })}
                 className="inline-flex items-center gap-3 px-10 py-6 rounded-2xl bg-emerald-base text-main-bg font-display font-bold text-lg hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.3)] hover:-translate-y-1"
               >
                 Открыть веб-версию <ArrowUpRight size={20} />
@@ -988,6 +1012,7 @@ export default function App() {
                 price="Бесплатно"
                 icon={Wallet}
                 href="https://app.finkeeper24.ru"
+                onCtaClick={() => trackGoal('open_web_click', { source: 'pricing' })}
                 features={[
                   "Учёт доходов и расходов",
                   "Лимиты по категориям",
@@ -1048,19 +1073,22 @@ export default function App() {
                     desc="Работает в любом браузере без установки" 
                     url="https://app.finkeeper24.ru" 
                     badge="Рекомендуем"
+                    onClick={() => trackGoal('open_web_click', { source: 'platforms' })}
                   />
                   <div className="grid sm:grid-cols-2 gap-4 items-stretch">
                     <PlatformLink 
                       icon={Smartphone} 
                       title="Android" 
                       desc="• RuStore • APK • Play Store" 
-                      url="https://www.rustore.ru/catalog/app/ru.homebudget.finkeeper" 
+                      url="https://www.rustore.ru/catalog/app/ru.homebudget.finkeeper"
+                      onClick={() => trackGoal('rustore_click', { source: 'platforms' })}
                     />
                     <PlatformLink 
                       icon={Monitor} 
                       title="Desktop" 
                       desc="• Windows • macOS • Linux" 
-                      url="/downloads.html" 
+                      url="/downloads.html"
+                      onClick={() => trackGoal('downloads_page_click', { source: 'platforms' })}
                     />
                   </div>
                 </motion.div>
@@ -1347,29 +1375,12 @@ export default function App() {
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 to-emerald-500 text-glow">в FinKeeper24</span>
               </h2>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
-                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto px-12 py-6 rounded-2xl bg-emerald-base text-main-bg font-display font-bold text-lg hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.4)] hover:-translate-y-1 flex items-center justify-center gap-3">
+                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" onClick={() => trackGoal('open_web_click', { source: 'final_cta' })} className="w-full sm:w-auto px-12 py-6 rounded-2xl bg-emerald-base text-main-bg font-display font-bold text-lg hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.4)] hover:-translate-y-1 flex items-center justify-center gap-3">
                   Открыть веб-версию <ArrowUpRight size={24} />
                 </a>
               </div>
             </motion.div>
           </div>
-        </section>
-
-        {/* Semantic SEO Indexing Block (Screen-Reader & Search Crawler Accessible) */}
-        <section aria-label="Обзор возможностей домашней бухгалтерии FinKeeper24" className="sr-only">
-          <h2>Бесплатная программа и приложение для домашней бухгалтерии, учёта личных финансов и семейного бюджета</h2>
-          <p>
-            FinKeeper24 (ФинКипер 24) помогает вести домашнюю бухгалтерию и личные финансы без таблиц Excel и Google Таблиц. В приложении удобно записывать ежедневные расходы и доходы, планировать семейный бюджет на месяц, задавать лимиты трат по категориям и копить деньги на крупные цели.
-          </p>
-          <h3>Основные возможности</h3>
-          <ul>
-            <li>Семейный бюджет на нескольких устройствах: общий доступ на одном аккаунте с синхронизацией через облако.</li>
-            <li>Учёт расходов и доходов по категориям: продукты, жильё, транспорт, здоровье, развлечения, кредиты, подписки и собственные категории.</li>
-            <li>Копилки на цели: отпуск, автомобиль, ремонт, финансовая подушка с автоматическим вычетом отложенных сумм из баланса месяца.</li>
-            <li>Работа на всех платформах: веб-приложение в браузере, Android (RuStore, APK), настольная программа для Windows 10/11, macOS и Linux (DEB-пакет для Ubuntu/Debian, пакет finkeeper24-bin в AUR для Arch Linux и CachyOS).</li>
-            <li>Офлайн-учёт без интернета: траты сохраняются в дороге или магазине и сами синхронизируются при появлении сети.</li>
-            <li>Приватность и бэкапы: без привязки банковских карт, с автоматическим и ручным резервным копированием истории.</li>
-          </ul>
         </section>
 
       </main>
@@ -1397,7 +1408,12 @@ export default function App() {
                 <a href="#reviews" className="hover:text-emerald-base transition-colors duration-300">Отзывы</a>
                 <a href="#faq" className="hover:text-emerald-base transition-colors duration-300">FAQ</a>
                 <a href="#download" className="hover:text-emerald-base transition-colors duration-300">Скачать</a>
-                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-base transition-colors duration-300">Войти</a>
+                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" onClick={() => trackGoal('open_web_click', { source: 'footer' })} className="hover:text-emerald-base transition-colors duration-300">Войти</a>
+              </div>
+              <div className="flex flex-wrap justify-center md:justify-start gap-x-5 gap-y-1.5 text-xs text-slate-text/45 pt-1">
+                <a href="/zamena-excel.html" className="hover:text-emerald-base transition-colors duration-300">Замена Excel</a>
+                <a href="/linux-budget.html" className="hover:text-emerald-base transition-colors duration-300">Версия для Linux</a>
+                <a href="/semejnyj-byudzhet.html" className="hover:text-emerald-base transition-colors duration-300">Бюджет без карт</a>
               </div>
             </div>
 

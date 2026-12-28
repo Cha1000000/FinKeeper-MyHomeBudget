@@ -173,7 +173,7 @@
     </h2>
     <ul class="download-list">
       <li>
-        <a href="https://finkeeper24.ru/downloads/windows/FinKeeper24-2.3.0.msi" class="download-link">
+        <a href="https://finkeeper24.ru/downloads/windows/FinKeeper24-2.3.0.msi" class="download-link" onclick="window.ym && ym(114875687, 'reachGoal', 'desktop_download_click', { platform: 'windows_msi' });">
           <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
@@ -195,7 +195,7 @@
     </h2>
     <ul class="download-list">
       <li>
-        <a href="https://finkeeper24.ru/downloads/mac/FinKeeper24-2.3.0.dmg" class="download-link">
+        <a href="https://finkeeper24.ru/downloads/mac/FinKeeper24-2.3.0.dmg" class="download-link" onclick="window.ym && ym(114875687, 'reachGoal', 'desktop_download_click', { platform: 'macos_dmg' });">
           <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
@@ -205,7 +205,7 @@
         </a>
       </li>
       <li>
-        <a href="https://finkeeper24.ru/downloads/mac/FinKeeper24-2.3.0.pkg" class="download-link">
+        <a href="https://finkeeper24.ru/downloads/mac/FinKeeper24-2.3.0.pkg" class="download-link" onclick="window.ym && ym(114875687, 'reachGoal', 'desktop_download_click', { platform: 'macos_pkg' });">
           <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
@@ -227,7 +227,7 @@
     </h2>
     <ul class="download-list">
       <li>
-        <a href="https://finkeeper24.ru/downloads/linux/finkeeper24_2.3.0_amd64.deb" class="download-link">
+        <a href="https://finkeeper24.ru/downloads/linux/finkeeper24_2.3.0_amd64.deb" class="download-link" onclick="window.ym && ym(114875687, 'reachGoal', 'desktop_download_click', { platform: 'linux_deb' });">
           <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
@@ -237,7 +237,7 @@
         </a>
       </li>
       <li>
-        <a href="https://finkeeper24.ru/downloads/linux/finkeeper24-2.3.0.x86_64.rpm" class="download-link">
+        <a href="https://finkeeper24.ru/downloads/linux/finkeeper24-2.3.0.x86_64.rpm" class="download-link" onclick="window.ym && ym(114875687, 'reachGoal', 'desktop_download_click', { platform: 'linux_rpm' });">
           <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
@@ -246,15 +246,26 @@
           <span class="file-name">finkeeper24-2.3.0.x86_64<span class="file-ext">.rpm</span></span>
         </a>
       </li>
+      <li>
+        <a href="https://aur.archlinux.org/packages/finkeeper24-bin" target="_blank" rel="noopener noreferrer" class="download-link" onclick="window.ym && ym(114875687, 'reachGoal', 'desktop_download_click', { platform: 'linux_aur' });">
+          <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 17 10 11 4 5"/>
+            <line x1="12" y1="19" x2="20" y2="19"/>
+          </svg>
+          <span class="file-name">Arch Linux / CachyOS (AUR): <span class="file-ext">yay -S finkeeper24-bin</span></span>
+        </a>
+      </li>
     </ul>
   </div>
 
   <p class="version-note">Версия 2.3.0 • Сборки FinKeeper24 для Windows, macOS и Linux</p>
 
   <div class="other-platforms">
-    <h3>Другие платформы</h3>
-    <a href="https://www.rustore.ru/catalog/app/ru.homebudget.finkeeper">📱 Android (RuStore)</a>
-    <a href="https://app.finkeeper24.ru">🌐 Веб-версия</a>
+    <h3>Другие платформы и сценарии</h3>
+    <a href="https://www.rustore.ru/catalog/app/ru.homebudget.finkeeper" onclick="window.ym && ym(114875687, 'reachGoal', 'rustore_click', { source: 'downloads_page' });">📱 Android (RuStore)</a>
+    <a href="https://app.finkeeper24.ru" onclick="window.ym && ym(114875687, 'reachGoal', 'open_web_click', { source: 'downloads_page' });">🌐 Веб-версия</a>
+    <a href="/linux-budget.html">🐧 Подробнее про Linux</a>
+    <a href="/zamena-excel.html">📊 Замена Excel</a>
   </div>
 </body>
 </html>
