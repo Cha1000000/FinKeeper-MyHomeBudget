@@ -5,6 +5,7 @@ import { getSocialProviders } from '../api';
 import { clearAuthNotice, getAuthNotice, setRememberSession, shouldRememberSession } from '../auth/tokenStorage';
 import StatusBanner from '../components/StatusBanner';
 import { useAuth } from '../context/AuthContext';
+import { clearStoredUtm, getStoredUtm } from '../utils/utm';
 
 const Login: React.FC = () => {
   const [isLogin, setIsLogin] = useState(true);
@@ -116,7 +117,13 @@ const Login: React.FC = () => {
       if (isLogin) {
         await login({ username: trimmedUsername, password, rememberMe });
       } else {
-        await register({ username: trimmedUsername, password });
+        const utm = getStoredUtm();
+        await register({
+          username: trimmedUsername,
+          password,
+          ...(utm ?? {}),
+        });
+        clearStoredUtm();
       }
       let nextPath = '/';
       try {

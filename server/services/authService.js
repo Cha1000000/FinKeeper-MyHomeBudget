@@ -446,13 +446,45 @@ function seedUserDefaults(userId, timestamp) {
     initialSavings.forEach(goal => insertGoal.run(userId, userId, goal, timestamp, timestamp));
 }
 
-function createUserWithDefaults({ username, passwordHash, authPasswordEnabled = true, email = null, emailConfirmedAt = null }) {
+function sanitizeUtmTag(value) {
+    if (typeof value !== 'string') {
+        return null;
+    }
+    const normalized = value.trim().toLowerCase().slice(0, 64);
+    if (!normalized || !/^[a-z0-9._-]+$/.test(normalized)) {
+        return null;
+    }
+    return normalized;
+}
+
+function createUserWithDefaults({
+    username,
+    passwordHash,
+    authPasswordEnabled = true,
+    email = null,
+    emailConfirmedAt = null,
+    utmSource = null,
+    utmMedium = null,
+    utmCampaign = null,
+}) {
+    const cleanUtmSource = sanitizeUtmTag(utmSource);
+    const cleanUtmMedium = sanitizeUtmTag(utmMedium);
+    const cleanUtmCampaign = sanitizeUtmTag(utmCampaign);
     const createUserTransaction = db.transaction(() => {
         const timestamp = nowIso();
         const info = db.prepare(`
-            INSERT INTO users (username, email, password_hash, auth_password_enabled, email_confirmed_at)
-            VALUES (?, ?, ?, ?, ?)
-        `).run(username, email, passwordHash, authPasswordEnabled ? 1 : 0, emailConfirmedAt);
+            INSERT INTO users (username, email, password_hash, auth_password_enabled, email_confirmed_at, utm_source, utm_medium, utm_campaign)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+            username,
+            email,
+            passwordHash,
+            authPasswordEnabled ? 1 : 0,
+            emailConfirmedAt,
+            cleanUtmSource,
+            cleanUtmMedium,
+            cleanUtmCampaign,
+        );
         const userId = info.lastInsertRowid;
         seedUserDefaults(userId, timestamp);
         return db.prepare(`

@@ -94,6 +94,9 @@ router.post('/register', authRateLimiter, (req, res) => {
             username,
             passwordHash: hashedPassword,
             authPasswordEnabled: true,
+            utmSource: req.body?.utmSource ?? req.body?.utm_source ?? null,
+            utmMedium: req.body?.utmMedium ?? req.body?.utm_medium ?? null,
+            utmCampaign: req.body?.utmCampaign ?? req.body?.utm_campaign ?? null,
         });
 
         // Create initial backup

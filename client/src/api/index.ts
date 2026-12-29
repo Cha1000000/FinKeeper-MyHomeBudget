@@ -140,6 +140,9 @@ export interface AuthData {
     username: string;
     password?: string;
     rememberMe?: boolean;
+    utmSource?: string;
+    utmMedium?: string;
+    utmCampaign?: string;
 }
 
 export interface DebugTokenPreview {

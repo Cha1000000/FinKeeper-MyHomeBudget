@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   auth_password_enabled INTEGER NOT NULL DEFAULT 1,
   email_confirmed_at TEXT,
+  utm_source TEXT,
+  utm_medium TEXT,
+  utm_campaign TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

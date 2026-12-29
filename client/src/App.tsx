@@ -13,6 +13,7 @@ import SocialAuthCallback from './pages/SocialAuthCallback';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import PageState from './components/PageState';
+import { captureUtmFromSearch, stripUtmFromSearch } from './utils/utm';
 
 interface ErrorBoundaryState {
     hasError: boolean;
@@ -71,20 +72,30 @@ const RequireAuth: React.FC<{ children: React.ReactElement }> = ({ children }) =
     }
 
     if (!user) {
-        if (location.pathname !== '/' || location.search) {
+        captureUtmFromSearch(location.search);
+        const cleanSearch = stripUtmFromSearch(location.search);
+        if (location.pathname !== '/' || cleanSearch) {
             try {
-                sessionStorage.setItem('post_login_redirect', `${location.pathname}${location.search}`);
+                sessionStorage.setItem('post_login_redirect', `${location.pathname}${cleanSearch}`);
             } catch {
                 // ignore storage restrictions
             }
         }
-        return <Navigate to="/login" state={{ from: location }} replace />;
+        return <Navigate to="/login" state={{ from: { ...location, search: cleanSearch } }} replace />;
     }
 
     return children;
 };
 
 const AppRoutes: React.FC = () => {
+    const location = useLocation();
+
+    React.useEffect(() => {
+        if (location.search) {
+            captureUtmFromSearch(location.search);
+        }
+    }, [location.search]);
+
     return (
         <Routes>
             <Route path="/login" element={<Login />} />

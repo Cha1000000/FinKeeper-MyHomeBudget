@@ -564,6 +564,12 @@ function ensureSchemaUpToDate() {
         'savings_transactions'
     ];
 
+    if (hasTable('users')) {
+        addColumnIfMissing('users', 'utm_source', 'TEXT');
+        addColumnIfMissing('users', 'utm_medium', 'TEXT');
+        addColumnIfMissing('users', 'utm_campaign', 'TEXT');
+    }
+
     syncTables.forEach(tableName => {
         if (!hasTable(tableName)) {
             logger.warn('schema_table_missing', { tableName });

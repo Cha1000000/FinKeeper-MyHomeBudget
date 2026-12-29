@@ -2,7 +2,7 @@ import React from 'react'
 import { motion, useScroll, useTransform } from 'framer-motion'
 import type { Variants } from 'framer-motion'
 import type { LucideIcon } from 'lucide-react'
-import { Wallet, PieChart, Activity, ArrowUpRight, ArrowDownRight, Target, Globe, Zap, Monitor, Smartphone, Download, ChevronRight, ShieldCheck, CheckCircle2, Star, Lock, TrendingDown, Flame } from 'lucide-react'
+import { Wallet, PieChart, Activity, ArrowUpRight, ArrowDownRight, Target, Globe, Zap, Monitor, Smartphone, Download, ChevronRight, ChevronDown, ShieldCheck, CheckCircle2, Star, Lock, TrendingDown, Flame } from 'lucide-react'
 import imgWebDashboard from './assets/web-dashboard-dark.webp'
 import imgMobileDashboard from './assets/mobile-dashboard-1.webp'
 import imgMobileDashboard2 from './assets/mobile-dashboard-2.webp'
@@ -17,6 +17,7 @@ import { AccordionItem } from './components/AccordionItem'
 declare global {
   interface Window {
     ym?: (counterId: number, action: string, target: string, params?: Record<string, string>) => void;
+    __fkGetUtmParams?: () => Record<string, string>;
   }
 }
 
@@ -24,7 +25,9 @@ const METRIKA_ID = 114875687;
 
 function trackGoal(goal: string, params?: Record<string, string>) {
   try {
-    window.ym?.(METRIKA_ID, 'reachGoal', goal, params);
+    const utm = window.__fkGetUtmParams?.() ?? {};
+    const merged = { ...utm, ...(params ?? {}) };
+    window.ym?.(METRIKA_ID, 'reachGoal', goal, Object.keys(merged).length > 0 ? merged : undefined);
   } catch {
     // Ignore analytics failures in restricted browsers
   }
@@ -392,7 +395,7 @@ const ReviewsCarousel = () => {
         <ReviewCard
           name="Павел Г."
           role="Windows + смартфон • полгода использования"
-          text="Пользуюсь полгода. Иногда не хватает выгрузки отчётов в Excel, но в повседневном учёте всё просто и удобно."
+          text="Пользуюсь полгода. Хотелось бы ещё виджет быстрого ввода на экран телефона, но в повседневном учёте всё просто и удобно."
           avatar="ПГ"
           rating={4}
         />
@@ -668,6 +671,18 @@ export default function App() {
                 </div>
               </motion.div>
             </motion.div>
+
+            {/* Scroll Cue for tablets & mobile browsers with hidden scrollbars */}
+            <motion.a
+              href="#features"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.9, duration: 0.6 }}
+              className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-mono text-slate-text/75 hover:text-emerald-300 bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 transition-colors"
+            >
+              <span>Ниже: возможности, тарифы и загрузки</span>
+              <ChevronDown size={15} className="text-emerald-base animate-bounce" />
+            </motion.a>
           </div>
           
           {/* Hero Decorative Background */}
@@ -1420,7 +1435,11 @@ export default function App() {
               />
               <AccordionItem
                 question="Можно ли восстановить данные при ошибке?"
-                answer="Да, на сервере автоматически создаются резервные копии, плюс вы можете сделать копию вручную в любой момент. Если вы случайно удалили запись или ошиблись в сумме, состояние можно откатить из последней копии в один клик."
+                answer="Да, на сервере автоматически создаются резервные копии (до 5 на базовом тарифе и до 30 с закреплением и выгрузкой в JSON на Семейном PRO), плюс вы можете сделать копию вручную в любой момент и откатить состояние в один клик."
+              />
+              <AccordionItem
+                question="Как устроен семейный доступ и что входит в Семейный PRO?"
+                answer="Весь базовый учёт, лимиты, копилки, офлайн-режим и синхронизация до 2 устройств бесплатны и без рекламы. В Семейном PRO (14 дней бесплатно без карты, далее от 199 ₽ разово без автосписаний) открываются семейная группа до 5 участников с отдельными аккаунтами, ролями и личными скрытыми записями, экспорт в Excel и CSV, аналитика за 12+ месяцев и до 30 резервных копий."
               />
             </motion.div>
           </div>
