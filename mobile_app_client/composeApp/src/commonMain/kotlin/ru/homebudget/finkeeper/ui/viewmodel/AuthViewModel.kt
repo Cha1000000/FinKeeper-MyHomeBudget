@@ -92,16 +92,28 @@ class AuthViewModel(
             )
     }
 
+    private fun reportProAttributes(entitlements: Entitlements) {
+        analyticsTracker.setProAttributes(
+            isPro = entitlements.isPro,
+            isTrial = entitlements.isTrial,
+            plan = entitlements.plan,
+            source = entitlements.source,
+        )
+    }
+
     private fun resolveUserEntitlements(user: User, isOffline: Boolean): Entitlements {
         val nowMillis = Clock.System.now().toEpochMilliseconds()
         val serverEntitlements = user.entitlements
-        if (serverEntitlements != null) {
+        val resolved = if (serverEntitlements != null) {
             tokenStorage.saveCachedEntitlements(user.id.toLong(), serverEntitlements)
-            return serverEntitlements.withOfflineGrace(isOffline = isOffline, nowEpochMillis = nowMillis)
+            serverEntitlements.withOfflineGrace(isOffline = isOffline, nowEpochMillis = nowMillis)
+        } else {
+            val cached = tokenStorage.loadCachedEntitlements(user.id.toLong())
+            cached?.withOfflineGrace(isOffline = isOffline, nowEpochMillis = nowMillis)
+                ?: Entitlements.FREE_DEFAULT
         }
-        val cached = tokenStorage.loadCachedEntitlements(user.id.toLong())
-        return cached?.withOfflineGrace(isOffline = isOffline, nowEpochMillis = nowMillis)
-            ?: Entitlements.FREE_DEFAULT
+        reportProAttributes(resolved)
+        return resolved
     }
 
     private fun resolveUserFamily(user: User): FamilyStatusResponse {
@@ -681,6 +693,7 @@ class AuthViewModel(
             entitlements = nextEntitlements,
             family = nextFamily,
         )
+        reportProAttributes(nextEntitlements)
     }
 
     fun updateFamilyState(
@@ -692,14 +705,18 @@ class AuthViewModel(
             tokenStorage.saveCachedFamilyStatus(uid, family)
             entitlements?.let { tokenStorage.saveCachedEntitlements(uid, it) }
         }
+        val nextEntitlements = entitlements ?: _state.value.entitlements
         _state.value = _state.value.copy(
             family = family,
-            entitlements = entitlements ?: _state.value.entitlements,
+            entitlements = nextEntitlements,
             user = _state.value.user?.copy(
                 family = family,
                 entitlements = entitlements ?: _state.value.user?.entitlements,
             ),
         )
+        if (entitlements != null) {
+            reportProAttributes(nextEntitlements)
+        }
     }
 
     fun refreshFamily() {
@@ -713,6 +730,10 @@ class AuthViewModel(
     }
 
     fun openPaywall(featureKey: String? = null) {
+        analyticsTracker.logEvent(
+            AnalyticsEvents.PRO_PAYWALL_OPENED,
+            mapOf(AnalyticsEvents.Params.FEATURE to (featureKey ?: "general")),
+        )
         _state.value = _state.value.copy(
             isPaywallVisible = true,
             paywallFeatureKey = featureKey,
@@ -778,6 +799,14 @@ class AuthViewModel(
         viewModelScope.launch {
             try {
                 val res = apiClient.createBillingPayment(planId = planId, clientPlatform = "app")
+                analyticsTracker.logEvent(
+                    AnalyticsEvents.PRO_CHECKOUT_STARTED,
+                    mapOf(
+                        AnalyticsEvents.Params.PLAN_ID to planId,
+                        AnalyticsEvents.Params.PROVIDER to res.provider,
+                        AnalyticsEvents.Params.IS_SANDBOX to res.isSandbox,
+                    ),
+                )
                 _state.value = _state.value.copy(
                     isPaywallBusy = false,
                     pendingPaymentId = res.paymentId,
@@ -817,6 +846,14 @@ class AuthViewModel(
                 loadBillingPayments()
                 when (res.payment.status) {
                     "succeeded" -> {
+                        analyticsTracker.logEvent(
+                            AnalyticsEvents.PRO_PAYMENT_SUCCEEDED,
+                            mapOf(
+                                AnalyticsEvents.Params.PLAN_ID to res.payment.planId,
+                                AnalyticsEvents.Params.PROVIDER to res.payment.provider,
+                            ),
+                        )
+                        reportProAttributes(res.entitlements)
                         _state.value = _state.value.copy(
                             entitlements = res.entitlements,
                             user = _state.value.user?.copy(entitlements = res.entitlements),
@@ -834,6 +871,13 @@ class AuthViewModel(
                         )
                     }
                     "canceled" -> {
+                        analyticsTracker.logEvent(
+                            AnalyticsEvents.PRO_PAYMENT_CANCELED,
+                            mapOf(
+                                AnalyticsEvents.Params.PLAN_ID to res.payment.planId,
+                                AnalyticsEvents.Params.PROVIDER to res.payment.provider,
+                            ),
+                        )
                         _state.value = _state.value.copy(
                             isPaywallBusy = false,
                             pendingPaymentId = null,
@@ -874,6 +918,7 @@ class AuthViewModel(
                     entitlements = status.entitlements,
                     user = _state.value.user?.copy(entitlements = status.entitlements),
                 )
+                reportProAttributes(status.entitlements)
                 loadBillingPayments()
             } catch (_: Exception) {
             }
@@ -894,6 +939,8 @@ class AuthViewModel(
                 if (uid > 0L) {
                     tokenStorage.saveCachedEntitlements(uid, res.entitlements)
                 }
+                analyticsTracker.logEvent(AnalyticsEvents.PRO_TRIAL_STARTED)
+                reportProAttributes(res.entitlements)
                 _state.value = _state.value.copy(
                     entitlements = res.entitlements,
                     user = _state.value.user?.copy(entitlements = res.entitlements),
@@ -939,6 +986,11 @@ class AuthViewModel(
                 if (uid > 0L) {
                     tokenStorage.saveCachedEntitlements(uid, res.entitlements)
                 }
+                analyticsTracker.logEvent(
+                    AnalyticsEvents.PRO_PROMO_REDEEMED,
+                    mapOf(AnalyticsEvents.Params.SOURCE to res.entitlements.source),
+                )
+                reportProAttributes(res.entitlements)
                 _state.value = _state.value.copy(
                     entitlements = res.entitlements,
                     user = _state.value.user?.copy(entitlements = res.entitlements),

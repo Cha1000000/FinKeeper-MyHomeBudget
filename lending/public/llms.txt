@@ -8,6 +8,11 @@ FinKeeper24 is a cross-platform personal and family finance tracker (Russian UI,
 - Desktop downloads (Windows, macOS, Linux DEB/RPM/AUR): https://finkeeper24.ru/downloads.html
 - Android (RuStore): https://www.rustore.ru/catalog/app/ru.homebudget.finkeeper
 - Arch Linux / CachyOS AUR package: https://aur.archlinux.org/packages/finkeeper24-bin
+- Public Offer (Семейный PRO): https://finkeeper24.ru/offer.html
+
+## Pricing
+- Free forever: full personal expense/income tracking, category limits, savings goals, offline SQLite, sync, up to 5 backups, no ads.
+- Семейный PRO (14-day free trial without a card; one-time prepaid periods with no auto-renewals): 199 RUB / 1 month, 588 RUB / 3 months, 999 RUB / 6 months, 1 989 RUB / 1 year. Includes family access for up to 5 members with flexible roles and personal privacy, Excel/CSV export, 12+ month analytics, up to 30 pinned/JSON backups, and unlimited active devices.
 
 ## Guides & Scenarios
 - Excel alternative guide: https://finkeeper24.ru/zamena-excel.html

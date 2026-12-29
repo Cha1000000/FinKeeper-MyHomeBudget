@@ -51,7 +51,17 @@ const SocialAuthCallback: React.FC = () => {
         setStatus('success');
         setMessage(`Вход через ${providerDisplayName} выполнен успешно. Перенаправляем...`);
         window.setTimeout(() => {
-          navigate('/', { replace: true });
+          let nextPath = '/';
+          try {
+            const stored = sessionStorage.getItem('post_login_redirect');
+            if (stored && stored.startsWith('/') && !stored.startsWith('//')) {
+              nextPath = stored;
+            }
+            sessionStorage.removeItem('post_login_redirect');
+          } catch {
+            // ignore storage errors
+          }
+          navigate(nextPath, { replace: true });
         }, 800);
       } catch (authError) {
         const fallbackMessage = `Не удалось завершить вход через ${providerDisplayName}. Попробуйте ещё раз.`;

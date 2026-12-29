@@ -610,6 +610,7 @@ class SettingsViewModel(
             onUpdated = onUpdated,
         ) {
             val res = apiClient.createFamilyGroup(trimmed)
+            analyticsTracker.logEvent(AnalyticsEvents.FAMILY_GROUP_CREATED)
             res.family to null
         }
     }
@@ -626,6 +627,10 @@ class SettingsViewModel(
             onUpdated = onUpdated,
         ) {
             val res = apiClient.joinFamilyByCode(trimmed)
+            analyticsTracker.logEvent(
+                AnalyticsEvents.FAMILY_GROUP_JOINED,
+                mapOf(AnalyticsEvents.Params.ROLE to (res.family.role ?: "member")),
+            )
             res.family to res.entitlements
         }
     }

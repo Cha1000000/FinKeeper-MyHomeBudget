@@ -116,96 +116,167 @@ const PlatformLink = ({ icon: Icon, title, desc, url, primary = false, badge, on
 };
 
 
+type ProPlanId = 'month_1' | 'month_3' | 'month_6' | 'year_1';
+
+interface ProPlanOption {
+  id: ProPlanId;
+  title: string;
+  priceLabel: string;
+  perMonthLabel: string;
+  badge?: string;
+}
+
+const PRO_PLANS: ProPlanOption[] = [
+  { id: 'month_1', title: '1 месяц', priceLabel: '199 ₽', perMonthLabel: '199 ₽ / мес' },
+  { id: 'month_3', title: '3 месяца', priceLabel: '588 ₽', perMonthLabel: '196 ₽ / мес' },
+  { id: 'month_6', title: 'Полгода', priceLabel: '999 ₽', perMonthLabel: '167 ₽ / мес', badge: '-16%' },
+  { id: 'year_1', title: '1 год', priceLabel: '1 989 ₽', perMonthLabel: '166 ₽ / мес', badge: '-17%' },
+];
+
+const ProPricingCard = ({
+  features,
+  onBuyClick,
+}: {
+  features: string[];
+  onBuyClick: (planId: ProPlanId) => void;
+}) => {
+  const [selectedPlanId, setSelectedPlanId] = React.useState<ProPlanId>('year_1');
+  const selectedPlan = PRO_PLANS.find((p) => p.id === selectedPlanId) ?? PRO_PLANS[3];
+  const buyUrl = `https://app.finkeeper24.ru/settings?open_pro=1&plan=${selectedPlan.id}`;
+
+  return (
+    <motion.div
+      variants={fadeUpVariants}
+      whileHover={{ y: -10 }}
+      className="relative p-6 sm:p-8 rounded-3xl border transition-all duration-500 h-full flex flex-col bg-emerald-base/5 border-emerald-base/30 shadow-[0_30px_60px_-15px_rgba(16,185,129,0.15)]"
+    >
+      <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-emerald-base text-[10px] font-black text-main-bg uppercase tracking-[0.18em] shadow-xl z-20 whitespace-nowrap">
+        14 дней бесплатно
+      </div>
+      <div className="mb-6">
+        <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-5 bg-emerald-base text-main-bg shadow-[0_0_20px_rgba(16,185,129,0.4)]">
+          <Star size={24} strokeWidth={2} />
+        </div>
+        <h3 className="font-display font-bold text-2xl mb-2 text-white">Семейный PRO</h3>
+        <div className="flex items-baseline gap-2 flex-wrap">
+          <span className="text-4xl font-display font-black text-white">{selectedPlan.priceLabel}</span>
+          <span className="text-slate-text/70 text-sm">за {selectedPlan.title.toLowerCase()} ({selectedPlan.perMonthLabel})</span>
+        </div>
+        <p className="text-xs text-slate-text/60 mt-2 font-light leading-relaxed">
+          Разовая оплата без автосписаний: СБП, карты РФ, SberPay и T-Pay
+        </p>
+
+        <div className="grid grid-cols-2 gap-2.5 mt-5" role="radiogroup" aria-label="Выбор периода Семейный PRO">
+          {PRO_PLANS.map((plan) => {
+            const isSelected = plan.id === selectedPlanId;
+            return (
+              <button
+                key={plan.id}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => setSelectedPlanId(plan.id)}
+                className={`relative text-left px-3.5 py-2.5 rounded-xl border transition-all cursor-pointer ${
+                  isSelected
+                    ? 'bg-emerald-base/20 border-emerald-base text-white shadow-lg shadow-emerald-base/10'
+                    : 'bg-white/[0.03] border-white/10 text-slate-text/80 hover:bg-white/[0.07] hover:border-white/20'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold text-white">{plan.title}</span>
+                  {plan.badge && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-base/25 text-emerald-300">
+                      {plan.badge}
+                    </span>
+                  )}
+                </div>
+                <div className="text-sm font-display font-bold text-white mt-0.5">{plan.priceLabel}</div>
+                <div className="text-[11px] text-slate-text/60">{plan.perMonthLabel}</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <ul className="space-y-3.5 mb-8 flex-1">
+        {features.map((feature, i) => (
+          <li key={i} className="flex items-start gap-3 text-sm leading-relaxed font-light text-slate-text/85">
+            <CheckCircle2 size={18} className="text-emerald-base flex-shrink-0 mt-0.5" />
+            {feature}
+          </li>
+        ))}
+      </ul>
+
+      <a
+        href={buyUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => onBuyClick(selectedPlan.id)}
+        className="w-full py-4 min-h-[44px] rounded-2xl font-display font-bold transition-all duration-300 flex items-center justify-center gap-2 bg-emerald-base text-main-bg hover:bg-emerald-400 shadow-lg shadow-emerald-base/20"
+      >
+        Оформить PRO за {selectedPlan.priceLabel}
+        <ArrowUpRight size={18} />
+      </a>
+      <p className="text-[11px] text-slate-text/55 text-center mt-3 font-light">
+        Новым аккаунтам доступны 14 дней бесплатно без карты ·{' '}
+        <a href="/offer.html" className="text-emerald-base/80 hover:text-emerald-base underline-offset-2 hover:underline">
+          Публичная оферта
+        </a>
+      </p>
+    </motion.div>
+  );
+};
+
 const PricingCard = ({ 
   title, 
   price, 
   features, 
-  recommended = false, 
   icon: Icon,
-  disabled = false,
   href,
   onCtaClick
 }: { 
   title: string; 
   price: string; 
   features: string[]; 
-  recommended?: boolean; 
   icon: LucideIcon;
-  disabled?: boolean;
-  href?: string;
+  href: string;
   onCtaClick?: () => void;
 }) => (
   <motion.div
     variants={fadeUpVariants}
     whileHover={{ y: -10 }}
-    className={`relative p-8 rounded-3xl border transition-all duration-500 h-full flex flex-col ${
-      recommended
-        ? 'bg-emerald-base/5 border-emerald-base/30 shadow-[0_30px_60px_-15px_rgba(16,185,129,0.15)]'
-        : 'bg-glass-bg border-glass-border shadow-2xl'
-    } ${disabled ? 'opacity-70' : ''}`}
+    className="relative p-6 sm:p-8 rounded-3xl border transition-all duration-500 h-full flex flex-col bg-glass-bg border-glass-border shadow-2xl"
   >
-    {recommended && (
-      <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-amber-400 text-[9px] font-black text-main-bg uppercase tracking-[0.2em] shadow-xl z-20">
-        В разработке
-      </div>
-    )}
-    {disabled && (
-      <div className="absolute top-4 right-4 px-3 py-1.5 rounded-full bg-white/10 text-[9px] font-bold text-slate-text uppercase tracking-wider border border-white/10 z-20">
-        Скоро
-      </div>
-    )}
     <div className="mb-8">
-      <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-6 ${recommended ? 'bg-emerald-base text-main-bg shadow-[0_0_20px_rgba(16,185,129,0.4)]' : 'bg-white/5 text-white border border-white/10'}`}>
+      <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-6 bg-white/5 text-white border border-white/10">
         <Icon size={24} strokeWidth={2} />
       </div>
       <h3 className="font-display font-bold text-2xl mb-2 text-white">{title}</h3>
       <div className="flex items-baseline gap-1">
         <span className="text-4xl font-display font-black text-white">{price}</span>
-        {price !== 'Бесплатно' && <span className="text-slate-text/60 text-sm">/ месяц</span>}
       </div>
-      {disabled && (
-        <p className="text-xs text-slate-text/60 mt-3 font-light leading-relaxed">
-          Весь функционал доступен бесплатно в базовой версии
-        </p>
-      )}
+      <p className="text-xs text-slate-text/60 mt-2 font-light leading-relaxed">
+        Бесплатно навсегда, без рекламы и привязки карт
+      </p>
     </div>
     <ul className="space-y-4 mb-10 flex-1">
       {features.map((feature, i) => (
-        <li key={i} className={`flex items-start gap-3 text-sm leading-relaxed font-light ${
-          disabled ? 'text-slate-text/50' : 'text-slate-text/80'
-        }`}>
-          <CheckCircle2 size={18} className={`${disabled ? 'text-slate-text/30' : 'text-emerald-base'} flex-shrink-0 mt-0.5`} />
+        <li key={i} className="flex items-start gap-3 text-sm leading-relaxed font-light text-slate-text/80">
+          <CheckCircle2 size={18} className="text-emerald-base flex-shrink-0 mt-0.5" />
           {feature}
         </li>
       ))}
     </ul>
-    {href ? (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onCtaClick}
-        className={`w-full py-4 min-h-[44px] rounded-2xl font-display font-bold transition-all duration-300 flex items-center justify-center gap-2 ${
-          recommended
-            ? 'bg-emerald-base text-main-bg hover:bg-emerald-400 shadow-lg shadow-emerald-base/20'
-            : 'bg-white/5 text-white border border-white/10 hover:bg-white/10'
-        }`}
-      >
-        {recommended ? 'Попробовать PRO' : 'Начать бесплатно'}
-        {!recommended && <ArrowUpRight size={18} />}
-      </a>
-    ) : (
-      <button 
-        disabled={disabled}
-        className={`w-full py-4 rounded-2xl font-display font-bold transition-all duration-300 ${
-          recommended
-            ? 'bg-slate-600 text-slate-400 cursor-not-allowed'
-            : 'bg-white/5 text-white border border-white/10 hover:bg-white/10'
-        }`}
-      >
-        {recommended ? 'В разработке' : 'Попробовать PRO'}
-      </button>
-    )}
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={onCtaClick}
+      className="w-full py-4 min-h-[44px] rounded-2xl font-display font-bold transition-all duration-300 flex items-center justify-center gap-2 bg-white/5 text-white border border-white/10 hover:bg-white/10"
+    >
+      Начать бесплатно
+      <ArrowUpRight size={18} />
+    </a>
   </motion.div>
 );
 
@@ -1002,7 +1073,7 @@ export default function App() {
                 Честный доступ без скрытых подписок
               </motion.h2>
               <motion.p variants={fadeUpVariants} className="text-slate-text text-xl max-w-2xl mx-auto font-light leading-relaxed">
-                Весь базовый учёт, лимиты, копилки и синхронизация бесплатны. Семейные функции сейчас в разработке.
+                Весь базовый учёт, лимиты, копилки и синхронизация бесплатны всегда. Для семейного бюджета и отчётов есть Семейный PRO с 14-дневным пробным периодом.
               </motion.p>
             </motion.div>
 
@@ -1015,24 +1086,20 @@ export default function App() {
                 onCtaClick={() => trackGoal('open_web_click', { source: 'pricing' })}
                 features={[
                   "Учёт доходов и расходов",
-                  "Лимиты по категориям",
-                  "Умные копилки",
-                  "Локальное хранение данных",
-                  "Синхронизация между устройствами"
+                  "Лимиты по категориям и копилки",
+                  "Локальное хранение и офлайн-режим",
+                  "Синхронизация до 2 активных устройств",
+                  "До 5 автоматических резервных копий"
                 ]}
               />
-              <PricingCard
-                recommended
-                disabled
-                title="Семейный PRO"
-                price="199 ₽"
-                icon={Star}
+              <ProPricingCard
+                onBuyClick={(planId) => trackGoal('pro_buy_click', { plan: planId, source: 'pricing' })}
                 features={[
-                  "Неограниченно устройств",
-                  "Совместный семейный доступ с ролями",
-                  "Расширенный архив резервных копий",
-                  "Глубокая аналитика и экспорт отчётов",
-                  "Приоритетная поддержка"
+                  "Совместный семейный доступ до 5 участников с гибкими ролями",
+                  "Личные категории, доходы, расходы и копилки с настройкой видимости",
+                  "Глубокая аналитика за 12+ месяцев и экспорт в Excel (.xlsx) и CSV",
+                  "Архив до 30 резервных копий, закрепление и экспорт в JSON",
+                  "Неограниченно активных устройств и управление сессиями"
                 ]}
               />
             </div>
@@ -1437,8 +1504,10 @@ export default function App() {
           {/* Divider */}
           <div className="border-t border-white/5 pt-8">
             {/* Legal links */}
-            <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-slate-text/40 mb-6">
+            <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-slate-text/45 mb-4">
               <p className="font-mono">&copy; {new Date().getFullYear()} FinKeeper24. Все права защищены.</p>
+              <span className="hidden sm:inline text-slate-text/20">•</span>
+              <a href="/offer.html" className="hover:text-emerald-base transition-colors duration-300">Публичная оферта</a>
               <span className="hidden sm:inline text-slate-text/20">•</span>
               <a href="/privacy.html" className="hover:text-emerald-base transition-colors duration-300">Политика конфиденциальности</a>
               <span className="hidden sm:inline text-slate-text/20">•</span>
@@ -1446,6 +1515,9 @@ export default function App() {
               <span className="hidden sm:inline text-slate-text/20">•</span>
               <a href="/downloads.html" className="hover:text-emerald-base transition-colors duration-300">Все загрузки</a>
             </div>
+            <p className="text-[11px] text-slate-text/40 text-center mb-5 font-light">
+              Самозанятый (НПД): Милешко Владимир Викторович • ИНН 463248808736 • finkeeper24@yandex.ru
+            </p>
             <div className="text-[10px] leading-relaxed text-slate-text/25 font-light max-w-3xl mx-auto text-center">
               FinKeeper24: бесплатное приложение и веб-сервис для домашней бухгалтерии, личных финансов и семейного бюджета. Записывайте расходы и доходы, откладывайте в копилки на цели, задавайте месячные лимиты по категориям и смотрите графики в браузере (Web), на Android (RuStore, APK), Windows, macOS и Linux (DEB, AUR). Работает без интернета и делает автоматические резервные копии вместо сложных таблиц Excel.
             </div>

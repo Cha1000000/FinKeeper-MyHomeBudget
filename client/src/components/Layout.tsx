@@ -326,6 +326,15 @@ const Layout: React.FC = () => {
                     </div>
 
                     <p className="text-[10px] text-white/50 text-center pt-1">Домашняя бухгалтерия v{APP_VERSION}</p>
+                    <div className="flex items-center justify-center gap-2 text-[10px] text-white/60">
+                        <a href="https://finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
+                            finkeeper24.ru
+                        </a>
+                        <span aria-hidden="true">·</span>
+                        <a href="https://finkeeper24.ru/downloads.html" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
+                            Скачать на ПК/Android
+                        </a>
+                    </div>
                 </div>
                 )}
                 {isCollapsed && (

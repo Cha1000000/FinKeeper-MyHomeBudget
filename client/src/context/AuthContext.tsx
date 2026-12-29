@@ -2,7 +2,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { exchangeSocialAuthCode, getBillingStatus, getFamilyStatus, getMe, loginUser, registerUser } from '../api';
-import type { User, AuthData, Entitlements, FamilyStatusResponse } from '../api';
+import type { User, AuthData, BillingPlan, Entitlements, FamilyStatusResponse } from '../api';
 import { refreshRememberedSession } from '../auth/sessionRecovery';
 import { readLocalStorageJson } from '../utils';
 import {
@@ -92,7 +92,8 @@ interface AuthContextType {
   refreshFamily: () => Promise<FamilyStatusResponse | null>;
   isPaywallOpen: boolean;
   paywallFeature: string | null;
-  openPaywall: (highlightFeature?: string) => void;
+  paywallInitialPlanId: BillingPlan['id'] | null;
+  openPaywall: (highlightFeature?: string, initialPlanId?: BillingPlan['id']) => void;
   closePaywall: () => void;
   uiSettings: UiSettings;
   updateUiSettings: (settings: Partial<UiSettings>) => void;
@@ -105,6 +106,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState(true);
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [paywallFeature, setPaywallFeature] = useState<string | null>(null);
+  const [paywallInitialPlanId, setPaywallInitialPlanId] = useState<BillingPlan['id'] | null>(null);
   const [uiSettings, setUiSettings] = useState<UiSettings>(() => {
     const parsed = readLocalStorageJson<Partial<UiSettings>>('uiSettings', DEFAULT_UI_SETTINGS);
     return {
@@ -293,14 +295,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const openPaywall = useCallback((highlightFeature?: string) => {
+  const openPaywall = useCallback((highlightFeature?: string, initialPlanId?: BillingPlan['id']) => {
     setPaywallFeature(highlightFeature ?? null);
+    setPaywallInitialPlanId(initialPlanId ?? null);
     setIsPaywallOpen(true);
   }, []);
 
   const closePaywall = useCallback(() => {
     setIsPaywallOpen(false);
     setPaywallFeature(null);
+    setPaywallInitialPlanId(null);
   }, []);
 
   useEffect(() => {
@@ -355,6 +359,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshFamily,
       isPaywallOpen,
       paywallFeature,
+      paywallInitialPlanId,
       openPaywall,
       closePaywall,
       uiSettings,

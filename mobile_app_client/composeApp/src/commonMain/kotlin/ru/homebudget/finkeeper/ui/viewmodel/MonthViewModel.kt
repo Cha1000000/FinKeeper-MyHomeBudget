@@ -15,6 +15,8 @@ import kotlinx.datetime.toLocalDateTime
 import ru.homebudget.finkeeper.data.analytics.AnalyticsEvents
 import ru.homebudget.finkeeper.data.analytics.AnalyticsTracker
 import ru.homebudget.finkeeper.data.analytics.NoOpAnalyticsTracker
+import ru.homebudget.finkeeper.data.review.AppReviewPrompter
+import ru.homebudget.finkeeper.data.review.NoOpAppReviewPrompter
 import ru.homebudget.finkeeper.data.model.*
 import ru.homebudget.finkeeper.data.repository.SAVINGS_EXPENSE_CATEGORY_NAME
 import ru.homebudget.finkeeper.data.repository.budget.BudgetRepository
@@ -146,6 +148,7 @@ class MonthViewModel(
     private val serverLinkState: ServerLinkState,
     private val analyticsTracker: AnalyticsTracker = NoOpAnalyticsTracker,
     private val apiClient: ApiClient? = null,
+    private val appReviewPrompter: AppReviewPrompter = NoOpAppReviewPrompter,
 ) : ViewModel() {
     private val currentUserId: Long get() = tokenStorage.userId
     private val _state = MutableStateFlow(MonthViewState())
@@ -479,6 +482,7 @@ class MonthViewModel(
                     visibility = visibility,
                 ).getOrThrow()
                 analyticsTracker.logEvent(AnalyticsEvents.INCOME_ADDED)
+                appReviewPrompter.onPositiveAction()
                 println("[MONTH-VM] addIncome: createIncome completed")
 
                 loadData(syncFromServer = false, showLoader = false)
@@ -514,6 +518,7 @@ class MonthViewModel(
             visibility = visibility,
         ).getOrThrow()
         analyticsTracker.logEvent(AnalyticsEvents.INCOME_ADDED)
+        appReviewPrompter.onPositiveAction()
         loadData(syncFromServer = false, showLoader = false)
     }
 
@@ -604,6 +609,7 @@ class MonthViewModel(
                     visibility = visibility,
                 ).getOrThrow()
                 analyticsTracker.logEvent(AnalyticsEvents.EXPENSE_ADDED)
+                appReviewPrompter.onPositiveAction()
                 println("[MONTH-VM] addExpense: createExpense completed")
 
                 loadData(syncFromServer = false, showLoader = false)

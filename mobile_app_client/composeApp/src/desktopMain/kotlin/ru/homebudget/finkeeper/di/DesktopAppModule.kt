@@ -11,6 +11,8 @@ import ru.homebudget.finkeeper.data.remote.DesktopSecureTokenStorage
 import ru.homebudget.finkeeper.data.remote.SecureTokenStorage
 import ru.homebudget.finkeeper.data.remote.SocialAuthLauncher
 import ru.homebudget.finkeeper.data.network.NetworkMonitor
+import ru.homebudget.finkeeper.data.review.AppReviewPrompter
+import ru.homebudget.finkeeper.data.review.NoOpAppReviewPrompter
 import ru.homebudget.finkeeper.data.update.AppUpdateChecker
 import ru.homebudget.finkeeper.data.update.DesktopUpdateChecker
 
@@ -22,6 +24,7 @@ val desktopAppModule = module {
     single<SecureTokenStorage> { DesktopSecureTokenStorage() }
     single<SocialAuthLauncher> { DesktopSocialAuthLauncher() }
     single<AppUpdateChecker> { DesktopUpdateChecker(get()) }
+    single<AppReviewPrompter> { NoOpAppReviewPrompter }
 
     // Database Driver for Desktop (JVM SQLite)
     single<SqlDriver> {

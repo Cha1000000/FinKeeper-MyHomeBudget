@@ -2,6 +2,8 @@ package ru.homebudget.finkeeper.data.analytics
 
 import android.util.Log
 import io.appmetrica.analytics.AppMetrica
+import io.appmetrica.analytics.profile.Attribute
+import io.appmetrica.analytics.profile.UserProfile
 
 /**
  * Android-реализация [AnalyticsTracker] поверх Yandex AppMetrica SDK.
@@ -64,6 +66,26 @@ class AppMetricaAnalyticsTracker(
             AppMetrica.setUserProfileID(userId?.takeIf { it > 0L }?.toString())
         }.onFailure { e ->
             Log.w(TAG, "Failed to set AppMetrica userProfileID: ${e.message}")
+        }
+    }
+
+    override fun setProAttributes(
+        isPro: Boolean,
+        isTrial: Boolean,
+        plan: String,
+        source: String,
+    ) {
+        if (!enabled) return
+        runCatching {
+            val profile = UserProfile.newBuilder()
+                .apply(Attribute.customBoolean("is_pro").withValue(isPro))
+                .apply(Attribute.customBoolean("is_trial").withValue(isTrial))
+                .apply(Attribute.customString("pro_plan").withValue(plan.ifBlank { "free" }))
+                .apply(Attribute.customString("pro_source").withValue(source.ifBlank { "system" }))
+                .build()
+            AppMetrica.reportUserProfile(profile)
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to report AppMetrica PRO profile attributes: ${e.message}")
         }
     }
 

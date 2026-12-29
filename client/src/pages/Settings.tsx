@@ -155,6 +155,19 @@ const Settings: React.FC = () => {
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
+        if (params.get('open_pro') !== '1') return;
+        const rawPlan = params.get('plan');
+        const validPlan =
+            rawPlan === 'month_1' || rawPlan === 'month_3' || rawPlan === 'month_6' || rawPlan === 'year_1'
+                ? rawPlan
+                : undefined;
+        const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+        window.history.replaceState({}, '', cleanUrl);
+        openPaywall(undefined, validPlan);
+    }, [openPaywall]);
+
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
         if (params.get('billing_return') !== '1') return;
         const rawPaymentId = params.get('paymentId');
         const paymentId = rawPaymentId ? Number(rawPaymentId) : NaN;

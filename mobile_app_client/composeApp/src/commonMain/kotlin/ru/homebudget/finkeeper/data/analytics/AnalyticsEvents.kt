@@ -60,6 +60,20 @@ object AnalyticsEvents {
     const val BACKUP_RESTORED = "backup_restored"
     const val EMAIL_VERIFICATION_REQUESTED = "email_verification_requested"
 
+    // Монетизация (Семейный PRO) и семейный доступ
+    const val PRO_PAYWALL_OPENED = "pro_paywall_opened"
+    const val PRO_TRIAL_STARTED = "pro_trial_started"
+    const val PRO_CHECKOUT_STARTED = "pro_checkout_started"
+    const val PRO_PAYMENT_SUCCEEDED = "pro_payment_succeeded"
+    const val PRO_PAYMENT_CANCELED = "pro_payment_canceled"
+    const val PRO_PROMO_REDEEMED = "pro_promo_redeemed"
+    const val FAMILY_GROUP_CREATED = "family_group_created"
+    const val FAMILY_GROUP_JOINED = "family_group_joined"
+    const val FAMILY_INVITE_CREATED = "family_invite_created"
+
+    // Оценка в RuStore
+    const val REVIEW_PROMPT_REQUESTED = "review_prompt_requested"
+
     // Ошибки
     const val ERROR_OCCURRED = "error_occurred"
 
@@ -74,6 +88,11 @@ object AnalyticsEvents {
         const val CONTEXT = "context"
         const val ERROR_TYPE = "error_type"
         const val ERROR_MESSAGE = "error_message"
+        const val FEATURE = "feature"
+        const val PLAN_ID = "plan_id"
+        const val SOURCE = "source"
+        const val ROLE = "role"
+        const val IS_SANDBOX = "is_sandbox"
     }
 
     object Screens {

@@ -22,6 +22,13 @@ interface AnalyticsTracker {
     )
 
     fun setUserId(userId: Long?)
+
+    fun setProAttributes(
+        isPro: Boolean,
+        isTrial: Boolean,
+        plan: String,
+        source: String,
+    ) = Unit
 }
 
 /**
@@ -41,6 +48,13 @@ object NoOpAnalyticsTracker : AnalyticsTracker {
     ) = Unit
 
     override fun setUserId(userId: Long?) = Unit
+
+    override fun setProAttributes(
+        isPro: Boolean,
+        isTrial: Boolean,
+        plan: String,
+        source: String,
+    ) = Unit
 }
 
 /**

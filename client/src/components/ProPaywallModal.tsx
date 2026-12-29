@@ -35,7 +35,7 @@ const FALLBACK_PLANS: BillingPlan[] = [
 const formatRub = (amount: number) => `${amount.toLocaleString('ru-RU')} ₽`;
 
 const ProPaywallModal: React.FC = () => {
-    const { isPaywallOpen, paywallFeature, closePaywall, entitlements, updateUser } = useAuth();
+    const { isPaywallOpen, paywallFeature, paywallInitialPlanId, closePaywall, entitlements, updateUser } = useAuth();
     const [plans, setPlans] = useState<BillingPlan[]>(FALLBACK_PLANS);
     const [selectedPlanId, setSelectedPlanId] = useState<BillingPlan['id']>('year_1');
     const [paymentsEnabled, setPaymentsEnabled] = useState(true);
@@ -51,6 +51,9 @@ const ProPaywallModal: React.FC = () => {
 
     useEffect(() => {
         if (!isPaywallOpen) return;
+        if (paywallInitialPlanId) {
+            setSelectedPlanId(paywallInitialPlanId);
+        }
         let cancelled = false;
         getBillingPlans()
             .then(({ data }) => {
@@ -67,7 +70,7 @@ const ProPaywallModal: React.FC = () => {
         return () => {
             cancelled = true;
         };
-    }, [isPaywallOpen]);
+    }, [isPaywallOpen, paywallInitialPlanId]);
 
     if (!isPaywallOpen) return null;
 
