@@ -8,11 +8,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 import ru.homebudget.finkeeper.data.analytics.AnalyticsEvents
 import ru.homebudget.finkeeper.data.analytics.AnalyticsTracker
 import ru.homebudget.finkeeper.data.analytics.NoOpAnalyticsTracker
 import ru.homebudget.finkeeper.data.model.AuthData
+import ru.homebudget.finkeeper.data.model.BillingPaymentEntry
+import ru.homebudget.finkeeper.data.model.BillingPlan
 import ru.homebudget.finkeeper.data.model.DebugTokenPreview
+import ru.homebudget.finkeeper.data.model.Entitlements
+import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
 import ru.homebudget.finkeeper.data.model.SocialProvider
 import ru.homebudget.finkeeper.data.model.User
 import ru.homebudget.finkeeper.data.remote.AuthSessionEvent
@@ -27,6 +32,8 @@ import ru.homebudget.finkeeper.util.withRetry
 
 data class AuthState(
     val user: User? = null,
+    val entitlements: Entitlements = Entitlements.FREE_DEFAULT,
+    val family: FamilyStatusResponse = FamilyStatusResponse.SOLO_DEFAULT,
     val isLoading: Boolean = true,
     val isAuthenticated: Boolean = false,
     val error: String? = null,
@@ -34,6 +41,17 @@ data class AuthState(
     val recoveryDebugToken: DebugTokenPreview? = null,
     val socialProviders: List<SocialProvider> = emptyList(),
     val socialLoginProvider: String? = null,
+    val isPaywallVisible: Boolean = false,
+    val paywallFeatureKey: String? = null,
+    val isPaywallBusy: Boolean = false,
+    val paywallError: String? = null,
+    val paywallSuccessMessage: String? = null,
+    val billingPlans: List<BillingPlan> = BillingPlan.DEFAULT_PLANS,
+    val paymentsEnabled: Boolean = true,
+    val isBillingSandbox: Boolean = false,
+    val billingPayments: List<BillingPaymentEntry> = emptyList(),
+    val pendingPaymentId: Int? = null,
+    val pendingPaymentUrl: String? = null,
 )
 
 class AuthViewModel(
@@ -55,13 +73,56 @@ class AuthViewModel(
         _state.value =
             _state.value.copy(
                 user = null,
+                entitlements = Entitlements.FREE_DEFAULT,
+                family = FamilyStatusResponse.SOLO_DEFAULT,
                 isLoading = false,
                 isAuthenticated = false,
                 error = null,
                 infoMessage = infoMessage,
                 recoveryDebugToken = null,
                 socialLoginProvider = null,
+                isPaywallVisible = false,
+                paywallFeatureKey = null,
+                isPaywallBusy = false,
+                paywallError = null,
+                paywallSuccessMessage = null,
+                billingPayments = emptyList(),
+                pendingPaymentId = null,
+                pendingPaymentUrl = null,
             )
+    }
+
+    private fun reportProAttributes(entitlements: Entitlements) {
+        analyticsTracker.setProAttributes(
+            isPro = entitlements.isPro,
+            isTrial = entitlements.isTrial,
+            plan = entitlements.plan,
+            source = entitlements.source,
+        )
+    }
+
+    private fun resolveUserEntitlements(user: User, isOffline: Boolean): Entitlements {
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val serverEntitlements = user.entitlements
+        val resolved = if (serverEntitlements != null) {
+            tokenStorage.saveCachedEntitlements(user.id.toLong(), serverEntitlements)
+            serverEntitlements.withOfflineGrace(isOffline = isOffline, nowEpochMillis = nowMillis)
+        } else {
+            val cached = tokenStorage.loadCachedEntitlements(user.id.toLong())
+            cached?.withOfflineGrace(isOffline = isOffline, nowEpochMillis = nowMillis)
+                ?: Entitlements.FREE_DEFAULT
+        }
+        reportProAttributes(resolved)
+        return resolved
+    }
+
+    private fun resolveUserFamily(user: User): FamilyStatusResponse {
+        val serverFamily = user.family
+        if (serverFamily != null) {
+            tokenStorage.saveCachedFamilyStatus(user.id.toLong(), serverFamily)
+            return serverFamily
+        }
+        return tokenStorage.loadCachedFamilyStatus(user.id.toLong()) ?: FamilyStatusResponse.SOLO_DEFAULT
     }
 
     private fun persistAuthData(authData: AuthData) {
@@ -70,6 +131,12 @@ class AuthViewModel(
         tokenStorage.userId = authData.user.id.toLong()
         tokenStorage.username = authData.user.username
         tokenStorage.email = authData.user.email
+        authData.user.entitlements?.let {
+            tokenStorage.saveCachedEntitlements(authData.user.id.toLong(), it)
+        }
+        authData.user.family?.let {
+            tokenStorage.saveCachedFamilyStatus(authData.user.id.toLong(), it)
+        }
         analyticsTracker.setUserId(authData.user.id.toLong())
     }
 
@@ -84,12 +151,19 @@ class AuthViewModel(
         }
     }
 
-    private fun cachedUser(): User =
-        User(
-            id = tokenStorage.userId.toInt(),
+    private fun cachedUser(): User {
+        val uid = tokenStorage.userId.toInt()
+        val cachedEnt = tokenStorage.loadCachedEntitlements(tokenStorage.userId)
+            ?.withOfflineGrace(isOffline = true, nowEpochMillis = Clock.System.now().toEpochMilliseconds())
+        val cachedFam = tokenStorage.loadCachedFamilyStatus(tokenStorage.userId)
+        return User(
+            id = uid,
             username = tokenStorage.username ?: "Офлайн",
             email = tokenStorage.email,
+            entitlements = cachedEnt,
+            family = cachedFam,
         )
+    }
 
     private fun checkAuth() {
         val hasAccessToken = tokenStorage.accessToken != null
@@ -103,7 +177,15 @@ class AuthViewModel(
         val hasLocalUser = tokenStorage.userId > 0L
         if (hasLocalUser) {
             analyticsTracker.setUserId(tokenStorage.userId)
-            _state.value = _state.value.copy(user = cachedUser(), isLoading = false, isAuthenticated = true, error = null)
+            val localUser = cachedUser()
+            _state.value = _state.value.copy(
+                user = localUser,
+                entitlements = resolveUserEntitlements(localUser, isOffline = true),
+                family = resolveUserFamily(localUser),
+                isLoading = false,
+                isAuthenticated = true,
+                error = null,
+            )
         }
         viewModelScope.launch {
             try {
@@ -114,7 +196,16 @@ class AuthViewModel(
                 tokenStorage.userId = user.id.toLong()
                 tokenStorage.username = user.username
                 tokenStorage.email = user.email
-                _state.value = _state.value.copy(user = user, isLoading = false, isAuthenticated = true, error = null)
+                val resolvedEntitlements = resolveUserEntitlements(user, isOffline = false)
+                val resolvedFamily = resolveUserFamily(user)
+                _state.value = _state.value.copy(
+                    user = user,
+                    entitlements = resolvedEntitlements,
+                    family = resolvedFamily,
+                    isLoading = false,
+                    isAuthenticated = true,
+                    error = null,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -133,6 +224,8 @@ class AuthViewModel(
                             tokenStorage.email = user.email
                             _state.value = _state.value.copy(
                                 user = user,
+                                entitlements = resolveUserEntitlements(user, isOffline = false),
+                                family = resolveUserFamily(user),
                                 isLoading = false,
                                 isAuthenticated = true,
                                 error = null,
@@ -237,6 +330,8 @@ class AuthViewModel(
                     _state.value =
                         _state.value.copy(
                             user = authData.user,
+                            entitlements = resolveUserEntitlements(authData.user, isOffline = false),
+                            family = resolveUserFamily(authData.user),
                             isLoading = false,
                             isAuthenticated = true,
                             error = null,
@@ -302,6 +397,8 @@ class AuthViewModel(
                 _state.value =
                     _state.value.copy(
                         user = authData.user,
+                        entitlements = resolveUserEntitlements(authData.user, isOffline = false),
+                        family = resolveUserFamily(authData.user),
                         isLoading = false,
                         isAuthenticated = true,
                         error = null,
@@ -366,6 +463,8 @@ class AuthViewModel(
                 _state.value =
                     _state.value.copy(
                         user = authData.user,
+                        entitlements = resolveUserEntitlements(authData.user, isOffline = false),
+                        family = resolveUserFamily(authData.user),
                         isLoading = false,
                         isAuthenticated = true,
                         error = null,
@@ -583,7 +682,340 @@ class AuthViewModel(
     }
 
     fun updateUser(user: User) {
-        _state.value = _state.value.copy(user = user)
+        val nextEntitlements = user.entitlements?.also {
+            tokenStorage.saveCachedEntitlements(user.id.toLong(), it)
+        } ?: _state.value.entitlements
+        val nextFamily = user.family?.also {
+            tokenStorage.saveCachedFamilyStatus(user.id.toLong(), it)
+        } ?: _state.value.family
+        _state.value = _state.value.copy(
+            user = user,
+            entitlements = nextEntitlements,
+            family = nextFamily,
+        )
+        reportProAttributes(nextEntitlements)
+    }
+
+    fun updateFamilyState(
+        family: FamilyStatusResponse,
+        entitlements: Entitlements? = null,
+    ) {
+        val uid = _state.value.user?.id?.toLong() ?: tokenStorage.userId
+        if (uid > 0L) {
+            tokenStorage.saveCachedFamilyStatus(uid, family)
+            entitlements?.let { tokenStorage.saveCachedEntitlements(uid, it) }
+        }
+        val nextEntitlements = entitlements ?: _state.value.entitlements
+        _state.value = _state.value.copy(
+            family = family,
+            entitlements = nextEntitlements,
+            user = _state.value.user?.copy(
+                family = family,
+                entitlements = entitlements ?: _state.value.user?.entitlements,
+            ),
+        )
+        if (entitlements != null) {
+            reportProAttributes(nextEntitlements)
+        }
+    }
+
+    fun refreshFamily() {
+        viewModelScope.launch {
+            try {
+                val status = apiClient.getFamilyStatus()
+                updateFamilyState(status)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun openPaywall(featureKey: String? = null) {
+        analyticsTracker.logEvent(
+            AnalyticsEvents.PRO_PAYWALL_OPENED,
+            mapOf(AnalyticsEvents.Params.FEATURE to (featureKey ?: "general")),
+        )
+        _state.value = _state.value.copy(
+            isPaywallVisible = true,
+            paywallFeatureKey = featureKey,
+            paywallError = null,
+            paywallSuccessMessage = null,
+        )
+        loadBillingCatalog()
+    }
+
+    fun closePaywall() {
+        if (_state.value.isPaywallBusy) return
+        _state.value = _state.value.copy(
+            isPaywallVisible = false,
+            paywallFeatureKey = null,
+            paywallError = null,
+            paywallSuccessMessage = null,
+            pendingPaymentId = null,
+            pendingPaymentUrl = null,
+        )
+    }
+
+    fun clearPaywallFeedback() {
+        _state.value = _state.value.copy(
+            paywallError = null,
+            paywallSuccessMessage = null,
+        )
+    }
+
+    fun loadBillingCatalog() {
+        viewModelScope.launch {
+            try {
+                val catalog = apiClient.getBillingPlans()
+                _state.value = _state.value.copy(
+                    billingPlans = catalog.plans.ifEmpty { BillingPlan.DEFAULT_PLANS },
+                    paymentsEnabled = catalog.paymentsEnabled,
+                    isBillingSandbox = catalog.isSandbox,
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun loadBillingPayments() {
+        viewModelScope.launch {
+            try {
+                val res = apiClient.getBillingPayments()
+                _state.value = _state.value.copy(billingPayments = res.payments)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun createBillingPayment(
+        planId: String,
+        onConfirmationUrlReady: (String) -> Unit,
+    ) {
+        if (_state.value.isPaywallBusy) return
+        _state.value = _state.value.copy(
+            isPaywallBusy = true,
+            paywallError = null,
+            paywallSuccessMessage = null,
+        )
+        viewModelScope.launch {
+            try {
+                val res = apiClient.createBillingPayment(planId = planId, clientPlatform = "app")
+                analyticsTracker.logEvent(
+                    AnalyticsEvents.PRO_CHECKOUT_STARTED,
+                    mapOf(
+                        AnalyticsEvents.Params.PLAN_ID to planId,
+                        AnalyticsEvents.Params.PROVIDER to res.provider,
+                        AnalyticsEvents.Params.IS_SANDBOX to res.isSandbox,
+                    ),
+                )
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    pendingPaymentId = res.paymentId,
+                    pendingPaymentUrl = res.confirmationUrl,
+                )
+                onConfirmationUrlReady(res.confirmationUrl)
+                loadBillingPayments()
+            } catch (e: ApiException) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = e.message,
+                )
+            } catch (_: Exception) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = Strings.CONNECTION_ERROR,
+                )
+            }
+        }
+    }
+
+    fun syncPendingPayment(onActivated: (Entitlements) -> Unit = {}) {
+        val paymentId = _state.value.pendingPaymentId ?: return
+        if (_state.value.isPaywallBusy) return
+        _state.value = _state.value.copy(
+            isPaywallBusy = true,
+            paywallError = null,
+            paywallSuccessMessage = null,
+        )
+        viewModelScope.launch {
+            try {
+                val res = apiClient.syncBillingPayment(paymentId)
+                val uid = _state.value.user?.id?.toLong() ?: tokenStorage.userId
+                if (uid > 0L) {
+                    tokenStorage.saveCachedEntitlements(uid, res.entitlements)
+                }
+                loadBillingPayments()
+                when (res.payment.status) {
+                    "succeeded" -> {
+                        analyticsTracker.logEvent(
+                            AnalyticsEvents.PRO_PAYMENT_SUCCEEDED,
+                            mapOf(
+                                AnalyticsEvents.Params.PLAN_ID to res.payment.planId,
+                                AnalyticsEvents.Params.PROVIDER to res.payment.provider,
+                            ),
+                        )
+                        reportProAttributes(res.entitlements)
+                        _state.value = _state.value.copy(
+                            entitlements = res.entitlements,
+                            user = _state.value.user?.copy(entitlements = res.entitlements),
+                            isPaywallBusy = false,
+                            pendingPaymentId = null,
+                            pendingPaymentUrl = null,
+                            paywallSuccessMessage = Strings.PRO_BILLING_PAID_SUCCESS,
+                        )
+                        onActivated(res.entitlements)
+                        delay(900)
+                        _state.value = _state.value.copy(
+                            isPaywallVisible = false,
+                            paywallFeatureKey = null,
+                            paywallSuccessMessage = null,
+                        )
+                    }
+                    "canceled" -> {
+                        analyticsTracker.logEvent(
+                            AnalyticsEvents.PRO_PAYMENT_CANCELED,
+                            mapOf(
+                                AnalyticsEvents.Params.PLAN_ID to res.payment.planId,
+                                AnalyticsEvents.Params.PROVIDER to res.payment.provider,
+                            ),
+                        )
+                        _state.value = _state.value.copy(
+                            isPaywallBusy = false,
+                            pendingPaymentId = null,
+                            pendingPaymentUrl = null,
+                            paywallError = Strings.PRO_BILLING_CANCELED_NOTE,
+                        )
+                    }
+                    else -> {
+                        _state.value = _state.value.copy(
+                            isPaywallBusy = false,
+                            paywallError = Strings.PRO_BILLING_STILL_PENDING,
+                        )
+                    }
+                }
+            } catch (e: ApiException) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = e.message,
+                )
+            } catch (_: Exception) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = Strings.CONNECTION_ERROR,
+                )
+            }
+        }
+    }
+
+    fun refreshEntitlements() {
+        viewModelScope.launch {
+            try {
+                val status = apiClient.getBillingStatus()
+                val uid = _state.value.user?.id?.toLong() ?: tokenStorage.userId
+                if (uid > 0L) {
+                    tokenStorage.saveCachedEntitlements(uid, status.entitlements)
+                }
+                _state.value = _state.value.copy(
+                    entitlements = status.entitlements,
+                    user = _state.value.user?.copy(entitlements = status.entitlements),
+                )
+                reportProAttributes(status.entitlements)
+                loadBillingPayments()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun startFreeTrial(onActivated: (Entitlements) -> Unit = {}) {
+        if (_state.value.isPaywallBusy) return
+        _state.value = _state.value.copy(
+            isPaywallBusy = true,
+            paywallError = null,
+            paywallSuccessMessage = null,
+        )
+        viewModelScope.launch {
+            try {
+                val res = apiClient.startFreeTrial()
+                val uid = _state.value.user?.id?.toLong() ?: tokenStorage.userId
+                if (uid > 0L) {
+                    tokenStorage.saveCachedEntitlements(uid, res.entitlements)
+                }
+                analyticsTracker.logEvent(AnalyticsEvents.PRO_TRIAL_STARTED)
+                reportProAttributes(res.entitlements)
+                _state.value = _state.value.copy(
+                    entitlements = res.entitlements,
+                    user = _state.value.user?.copy(entitlements = res.entitlements),
+                    isPaywallBusy = false,
+                    paywallSuccessMessage = Strings.PRO_TRIAL_ACTIVATED_SUCCESS,
+                )
+                onActivated(res.entitlements)
+                delay(800)
+                _state.value = _state.value.copy(
+                    isPaywallVisible = false,
+                    paywallFeatureKey = null,
+                    paywallSuccessMessage = null,
+                )
+            } catch (e: ApiException) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = e.message,
+                )
+            } catch (_: Exception) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = Strings.CONNECTION_ERROR,
+                )
+            }
+        }
+    }
+
+    fun redeemPromoCode(
+        code: String,
+        onActivated: (Entitlements) -> Unit = {},
+    ) {
+        val trimmed = code.trim().uppercase()
+        if (trimmed.isBlank() || _state.value.isPaywallBusy) return
+        _state.value = _state.value.copy(
+            isPaywallBusy = true,
+            paywallError = null,
+            paywallSuccessMessage = null,
+        )
+        viewModelScope.launch {
+            try {
+                val res = apiClient.redeemPromoCode(trimmed)
+                val uid = _state.value.user?.id?.toLong() ?: tokenStorage.userId
+                if (uid > 0L) {
+                    tokenStorage.saveCachedEntitlements(uid, res.entitlements)
+                }
+                analyticsTracker.logEvent(
+                    AnalyticsEvents.PRO_PROMO_REDEEMED,
+                    mapOf(AnalyticsEvents.Params.SOURCE to res.entitlements.source),
+                )
+                reportProAttributes(res.entitlements)
+                _state.value = _state.value.copy(
+                    entitlements = res.entitlements,
+                    user = _state.value.user?.copy(entitlements = res.entitlements),
+                    isPaywallBusy = false,
+                    paywallSuccessMessage = Strings.PRO_PROMO_ACTIVATED_SUCCESS,
+                )
+                onActivated(res.entitlements)
+                delay(800)
+                _state.value = _state.value.copy(
+                    isPaywallVisible = false,
+                    paywallFeatureKey = null,
+                    paywallSuccessMessage = null,
+                )
+            } catch (e: ApiException) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = e.message,
+                )
+            } catch (_: Exception) {
+                _state.value = _state.value.copy(
+                    isPaywallBusy = false,
+                    paywallError = Strings.CONNECTION_ERROR,
+                )
+            }
+        }
     }
 
     fun clearError() {

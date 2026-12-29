@@ -49,6 +49,9 @@ class SavingsGoalRepository(
                             name = local.name,
                             targetAmount = local.targetAmount.toDouble(),
                             currentAmount = local.currentAmount.toDouble(),
+                            authorUserId = local.authorUserId?.toInt(),
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                     }
 
@@ -67,9 +70,12 @@ class SavingsGoalRepository(
         userId: Long,
         name: String,
         targetAmount: Double,
+        visibility: String = "family",
     ): Result<RemoteSavingsGoal> =
         withContext(Dispatchers.Default) {
             try {
+                val authorId = currentUserId.takeIf { it > 0L } ?: userId
+                val authorName = tokenStorage.username
                 val localId =
                     savingsGoalDao.insert(
                         userId = userId,
@@ -78,6 +84,9 @@ class SavingsGoalRepository(
                         currentAmount = 0L,
                         serverId = null,
                         syncStatus = SyncStatus.PENDING.value,
+                        authorUserId = authorId,
+                        authorName = authorName,
+                        visibility = visibility,
                     )
 
                 val localGoal = savingsGoalDao.getById(localId)!!
@@ -89,6 +98,9 @@ class SavingsGoalRepository(
                         name = localGoal.name,
                         targetAmount = localGoal.targetAmount.toDouble(),
                         currentAmount = localGoal.currentAmount.toDouble(),
+                        authorUserId = localGoal.authorUserId?.toInt(),
+                        authorName = localGoal.authorName,
+                        visibility = localGoal.visibility,
                     )
 
                 // Добавляем операцию в очередь синхронизации
@@ -116,6 +128,7 @@ class SavingsGoalRepository(
         name: String? = null,
         targetAmount: Double? = null,
         currentAmount: Double? = null,
+        visibility: String? = null,
     ): Result<Unit> =
         withContext(Dispatchers.Default) {
             try {
@@ -139,6 +152,9 @@ class SavingsGoalRepository(
                     isAchieved = existing.isAchieved,
                     serverId = existing.serverId,
                     syncStatus = SyncStatus.PENDING.value,
+                    authorUserId = existing.authorUserId,
+                    authorName = existing.authorName,
+                    visibility = visibility ?: existing.visibility,
                 )
                 
                 // Проверяем что данные записались
@@ -193,6 +209,9 @@ class SavingsGoalRepository(
                     updatedAt = existing.updatedAt,
                     serverId = existing.serverId,
                     syncStatus = existing.syncStatus, // Не меняем статус синхронизации
+                    authorUserId = existing.authorUserId,
+                    authorName = existing.authorName,
+                    visibility = existing.visibility,
                 )
 
                 Result.success(Unit)
@@ -284,6 +303,9 @@ class SavingsGoalRepository(
                             updatedAt = remote.updatedAt ?: existing.updatedAt,
                             serverId = remote.id.toString(),
                             syncStatus = SyncStatus.SYNCED.value,
+                            authorUserId = remote.authorUserId?.toLong(),
+                            authorName = remote.authorName,
+                            visibility = remote.visibility,
                         )
                     } else {
                         savingsGoalDao.insert(
@@ -299,9 +321,31 @@ class SavingsGoalRepository(
                             updatedAt = remote.updatedAt,
                             serverId = remote.id.toString(),
                             syncStatus = SyncStatus.SYNCED.value,
+                            authorUserId = remote.authorUserId?.toLong(),
+                            authorName = remote.authorName,
+                            visibility = remote.visibility,
                         )
                     }
                 }
+
+                // Удаляем локальные synced-копилки, которые больше не видны пользователю
+                val remoteServerIds = remoteGoals.map { it.id.toString() }.toSet()
+                savingsGoalDao.getAllByUser(userId)
+                    .filter {
+                        it.serverId != null &&
+                            it.syncStatus == SyncStatus.SYNCED.value &&
+                            !syncManager.hasActiveQueueOperation(EntityType.SAVINGS_GOAL.value, it.id) &&
+                            it.serverId !in remoteServerIds
+                    }
+                    .forEach { stale ->
+                        val hasPendingTx = savingsTransactionDao.getByGoal(stale.id).any {
+                            syncManager.hasActiveQueueOperation(EntityType.SAVINGS_TRANSACTION.value, it.id)
+                        }
+                        if (!hasPendingTx) {
+                            savingsTransactionDao.deleteAllByGoal(stale.id)
+                            savingsGoalDao.deleteById(stale.id)
+                        }
+                    }
 
                 Result.success(Unit)
             } catch (e: CancellationException) {

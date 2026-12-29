@@ -14,6 +14,22 @@ import { FeatureIcon } from './components/FeatureIcon'
 import { StepCard } from './components/StepCard'
 import { AccordionItem } from './components/AccordionItem'
 
+declare global {
+  interface Window {
+    ym?: (counterId: number, action: string, target: string, params?: Record<string, string>) => void;
+  }
+}
+
+const METRIKA_ID = 114875687;
+
+function trackGoal(goal: string, params?: Record<string, string>) {
+  try {
+    window.ym?.(METRIKA_ID, 'reachGoal', goal, params);
+  } catch {
+    // Ignore analytics failures in restricted browsers
+  }
+}
+
 const ASSETS = {
   webDashboard: imgWebDashboard,
   mobileDashboard: imgMobileDashboard,
@@ -62,127 +78,205 @@ const PlatformLogo = ({ name }: { name: string }) => {
   );
 };
 
-const PlatformLink = ({ icon: Icon, title, desc, url, primary = false, badge }: { icon: LucideIcon; title: string; desc: string; url: string; primary?: boolean; badge?: string }) => (
-  <motion.a 
-    href={url}
-    target="_blank"
-    rel="noopener noreferrer"
-    whileHover={{ scale: 1.02, y: -4 }}
-    whileTap={{ scale: 0.98 }}
-    className={`group relative flex items-center gap-5 p-4 sm:p-5 rounded-2xl border transition-all duration-500 h-full min-h-[44px] ${
-      primary 
-        ? 'bg-emerald-base/10 border-emerald-base/30 hover:bg-emerald-base/15 hover:border-emerald-base/50 shadow-[0_20px_40px_-15px_rgba(16,185,129,0.1)] hover:shadow-[0_30px_60px_-15px_rgba(16,185,129,0.25)]' 
-        : 'bg-glass-bg border-glass-border hover:bg-white/5 hover:border-white/20 shadow-2xl shadow-black/20 hover:shadow-emerald-base/5'
-    }`}
-  >
-    {badge && (
-      <div className="absolute -top-3 right-4 px-2 py-1 rounded-full bg-emerald-base text-[9px] font-bold text-main-bg uppercase tracking-wider shadow-lg shadow-emerald-base/20 z-20">
-        {badge}
+const PlatformLink = ({ icon: Icon, title, desc, url, primary = false, badge, onClick }: { icon: LucideIcon; title: string; desc: string; url: string; primary?: boolean; badge?: string; onClick?: () => void }) => {
+  const isExternal = url.startsWith('http');
+  return (
+    <motion.a 
+      href={url}
+      target={isExternal ? '_blank' : undefined}
+      rel={isExternal ? 'noopener noreferrer' : undefined}
+      onClick={onClick}
+      whileHover={{ scale: 1.02, y: -4 }}
+      whileTap={{ scale: 0.98 }}
+      className={`group relative flex items-center gap-5 p-4 sm:p-5 rounded-2xl border transition-all duration-500 h-full min-h-[44px] ${
+        primary 
+          ? 'bg-emerald-base/10 border-emerald-base/30 hover:bg-emerald-base/15 hover:border-emerald-base/50 shadow-[0_20px_40px_-15px_rgba(16,185,129,0.1)] hover:shadow-[0_30px_60px_-15px_rgba(16,185,129,0.25)]' 
+          : 'bg-glass-bg border-glass-border hover:bg-white/5 hover:border-white/20 shadow-2xl shadow-black/20 hover:shadow-emerald-base/5'
+      }`}
+    >
+      {badge && (
+        <div className="absolute -top-3 right-4 px-2 py-1 rounded-full bg-emerald-base text-[9px] font-bold text-main-bg uppercase tracking-wider shadow-lg shadow-emerald-base/20 z-20">
+          {badge}
+        </div>
+      )}
+      <div className={`p-3.5 rounded-xl flex-shrink-0 transition-all duration-500 group-hover:scale-110 group-hover:rotate-3 ${
+        primary 
+          ? 'bg-gradient-to-br from-emerald-400 to-emerald-600 text-main-bg shadow-[0_0_20px_rgba(16,185,129,0.4)]' 
+          : 'bg-white/5 text-white border border-white/10 group-hover:border-emerald-base/30 group-hover:text-emerald-base'
+      }`}>
+        <Icon size={24} strokeWidth={primary ? 2.5 : 1.5} />
       </div>
-    )}
-    <div className={`p-3.5 rounded-xl flex-shrink-0 transition-all duration-500 group-hover:scale-110 group-hover:rotate-3 ${
-      primary 
-        ? 'bg-gradient-to-br from-emerald-400 to-emerald-600 text-main-bg shadow-[0_0_20px_rgba(16,185,129,0.4)]' 
-        : 'bg-white/5 text-white border border-white/10 group-hover:border-emerald-base/30 group-hover:text-emerald-base'
-    }`}>
-      <Icon size={24} strokeWidth={primary ? 2.5 : 1.5} />
-    </div>
-    <div className="flex-1 min-w-0">
-      <h4 className="font-display font-bold text-lg leading-tight mb-1 text-white group-hover:text-emerald-base transition-colors duration-300">{title}</h4>
-      <p className="text-slate-text/70 text-[13px] leading-snug group-hover:text-slate-text transition-colors duration-300">{desc}</p>
-    </div>
-    <ChevronRight className={`transition-all duration-300 group-hover:translate-x-1 ${primary ? 'text-emerald-base' : 'text-slate-text/40 group-hover:text-emerald-base'}`} size={20} />
-  </motion.a>
-);
+      <div className="flex-1 min-w-0">
+        <h4 className="font-display font-bold text-lg leading-tight mb-1 text-white group-hover:text-emerald-base transition-colors duration-300">{title}</h4>
+        <p className="text-slate-text/70 text-[13px] leading-snug group-hover:text-slate-text transition-colors duration-300">{desc}</p>
+      </div>
+      <ChevronRight className={`transition-all duration-300 group-hover:translate-x-1 ${primary ? 'text-emerald-base' : 'text-slate-text/40 group-hover:text-emerald-base'}`} size={20} />
+    </motion.a>
+  );
+};
 
+
+type ProPlanId = 'month_1' | 'month_3' | 'month_6' | 'year_1';
+
+interface ProPlanOption {
+  id: ProPlanId;
+  title: string;
+  priceLabel: string;
+  perMonthLabel: string;
+  badge?: string;
+}
+
+const PRO_PLANS: ProPlanOption[] = [
+  { id: 'month_1', title: '1 месяц', priceLabel: '199 ₽', perMonthLabel: '199 ₽ / мес' },
+  { id: 'month_3', title: '3 месяца', priceLabel: '588 ₽', perMonthLabel: '196 ₽ / мес' },
+  { id: 'month_6', title: 'Полгода', priceLabel: '999 ₽', perMonthLabel: '167 ₽ / мес', badge: '-16%' },
+  { id: 'year_1', title: '1 год', priceLabel: '1 989 ₽', perMonthLabel: '166 ₽ / мес', badge: '-17%' },
+];
+
+const ProPricingCard = ({
+  features,
+  onBuyClick,
+}: {
+  features: string[];
+  onBuyClick: (planId: ProPlanId) => void;
+}) => {
+  const [selectedPlanId, setSelectedPlanId] = React.useState<ProPlanId>('year_1');
+  const selectedPlan = PRO_PLANS.find((p) => p.id === selectedPlanId) ?? PRO_PLANS[3];
+  const buyUrl = `https://app.finkeeper24.ru/settings?open_pro=1&plan=${selectedPlan.id}`;
+
+  return (
+    <motion.div
+      variants={fadeUpVariants}
+      whileHover={{ y: -10 }}
+      className="relative p-6 sm:p-8 rounded-3xl border transition-all duration-500 h-full flex flex-col bg-emerald-base/5 border-emerald-base/30 shadow-[0_30px_60px_-15px_rgba(16,185,129,0.15)]"
+    >
+      <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-emerald-base text-[10px] font-black text-main-bg uppercase tracking-[0.18em] shadow-xl z-20 whitespace-nowrap">
+        14 дней бесплатно
+      </div>
+      <div className="mb-6">
+        <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-5 bg-emerald-base text-main-bg shadow-[0_0_20px_rgba(16,185,129,0.4)]">
+          <Star size={24} strokeWidth={2} />
+        </div>
+        <h3 className="font-display font-bold text-2xl mb-2 text-white">Семейный PRO</h3>
+        <div className="flex items-baseline gap-2 flex-wrap">
+          <span className="text-4xl font-display font-black text-white">{selectedPlan.priceLabel}</span>
+          <span className="text-slate-text/70 text-sm">за {selectedPlan.title.toLowerCase()} ({selectedPlan.perMonthLabel})</span>
+        </div>
+        <p className="text-xs text-slate-text/60 mt-2 font-light leading-relaxed">
+          Разовая оплата без автосписаний: СБП, карты РФ, SberPay и T-Pay
+        </p>
+
+        <div className="grid grid-cols-2 gap-2.5 mt-5" role="radiogroup" aria-label="Выбор периода Семейный PRO">
+          {PRO_PLANS.map((plan) => {
+            const isSelected = plan.id === selectedPlanId;
+            return (
+              <button
+                key={plan.id}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => setSelectedPlanId(plan.id)}
+                className={`relative text-left px-3.5 py-2.5 rounded-xl border transition-all cursor-pointer ${
+                  isSelected
+                    ? 'bg-emerald-base/20 border-emerald-base text-white shadow-lg shadow-emerald-base/10'
+                    : 'bg-white/[0.03] border-white/10 text-slate-text/80 hover:bg-white/[0.07] hover:border-white/20'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold text-white">{plan.title}</span>
+                  {plan.badge && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-base/25 text-emerald-300">
+                      {plan.badge}
+                    </span>
+                  )}
+                </div>
+                <div className="text-sm font-display font-bold text-white mt-0.5">{plan.priceLabel}</div>
+                <div className="text-[11px] text-slate-text/60">{plan.perMonthLabel}</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <ul className="space-y-3.5 mb-8 flex-1">
+        {features.map((feature, i) => (
+          <li key={i} className="flex items-start gap-3 text-sm leading-relaxed font-light text-slate-text/85">
+            <CheckCircle2 size={18} className="text-emerald-base flex-shrink-0 mt-0.5" />
+            {feature}
+          </li>
+        ))}
+      </ul>
+
+      <a
+        href={buyUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => onBuyClick(selectedPlan.id)}
+        className="w-full py-4 min-h-[44px] rounded-2xl font-display font-bold transition-all duration-300 flex items-center justify-center gap-2 bg-emerald-base text-main-bg hover:bg-emerald-400 shadow-lg shadow-emerald-base/20"
+      >
+        Оформить PRO за {selectedPlan.priceLabel}
+        <ArrowUpRight size={18} />
+      </a>
+      <p className="text-[11px] text-slate-text/55 text-center mt-3 font-light">
+        Новым аккаунтам доступны 14 дней бесплатно без карты ·{' '}
+        <a href="/offer.html" className="text-emerald-base/80 hover:text-emerald-base underline-offset-2 hover:underline">
+          Публичная оферта
+        </a>
+      </p>
+    </motion.div>
+  );
+};
 
 const PricingCard = ({ 
   title, 
   price, 
   features, 
-  recommended = false, 
   icon: Icon,
-  disabled = false,
-  href 
+  href,
+  onCtaClick
 }: { 
   title: string; 
   price: string; 
   features: string[]; 
-  recommended?: boolean; 
   icon: LucideIcon;
-  disabled?: boolean;
-  href?: string;
+  href: string;
+  onCtaClick?: () => void;
 }) => (
   <motion.div
     variants={fadeUpVariants}
     whileHover={{ y: -10 }}
-    className={`relative p-8 rounded-3xl border transition-all duration-500 h-full flex flex-col ${
-      recommended
-        ? 'bg-emerald-base/5 border-emerald-base/30 shadow-[0_30px_60px_-15px_rgba(16,185,129,0.15)]'
-        : 'bg-glass-bg border-glass-border shadow-2xl'
-    } ${disabled ? 'opacity-70' : ''}`}
+    className="relative p-6 sm:p-8 rounded-3xl border transition-all duration-500 h-full flex flex-col bg-glass-bg border-glass-border shadow-2xl"
   >
-    {recommended && (
-      <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-amber-400 text-[9px] font-black text-main-bg uppercase tracking-[0.2em] shadow-xl z-20">
-        В разработке
-      </div>
-    )}
-    {disabled && (
-      <div className="absolute top-4 right-4 px-3 py-1.5 rounded-full bg-white/10 text-[9px] font-bold text-slate-text uppercase tracking-wider border border-white/10 z-20">
-        Скоро
-      </div>
-    )}
     <div className="mb-8">
-      <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-6 ${recommended ? 'bg-emerald-base text-main-bg shadow-[0_0_20px_rgba(16,185,129,0.4)]' : 'bg-white/5 text-white border border-white/10'}`}>
+      <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-6 bg-white/5 text-white border border-white/10">
         <Icon size={24} strokeWidth={2} />
       </div>
       <h3 className="font-display font-bold text-2xl mb-2 text-white">{title}</h3>
       <div className="flex items-baseline gap-1">
         <span className="text-4xl font-display font-black text-white">{price}</span>
-        {price !== 'Бесплатно' && <span className="text-slate-text/60 text-sm">/ месяц</span>}
       </div>
-      {disabled && (
-        <p className="text-xs text-slate-text/60 mt-3 font-light leading-relaxed">
-          Весь функционал доступен бесплатно в базовой версии
-        </p>
-      )}
+      <p className="text-xs text-slate-text/60 mt-2 font-light leading-relaxed">
+        Бесплатно навсегда, без рекламы и привязки карт
+      </p>
     </div>
     <ul className="space-y-4 mb-10 flex-1">
       {features.map((feature, i) => (
-        <li key={i} className={`flex items-start gap-3 text-sm leading-relaxed font-light ${
-          disabled ? 'text-slate-text/50' : 'text-slate-text/80'
-        }`}>
-          <CheckCircle2 size={18} className={`${disabled ? 'text-slate-text/30' : 'text-emerald-base'} flex-shrink-0 mt-0.5`} />
+        <li key={i} className="flex items-start gap-3 text-sm leading-relaxed font-light text-slate-text/80">
+          <CheckCircle2 size={18} className="text-emerald-base flex-shrink-0 mt-0.5" />
           {feature}
         </li>
       ))}
     </ul>
-    {href ? (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`w-full py-4 min-h-[44px] rounded-2xl font-display font-bold transition-all duration-300 flex items-center justify-center gap-2 ${
-          recommended
-            ? 'bg-emerald-base text-main-bg hover:bg-emerald-400 shadow-lg shadow-emerald-base/20'
-            : 'bg-white/5 text-white border border-white/10 hover:bg-white/10'
-        }`}
-      >
-        {recommended ? 'Попробовать PRO' : 'Начать бесплатно'}
-        {!recommended && <ArrowUpRight size={18} />}
-      </a>
-    ) : (
-      <button 
-        disabled={disabled}
-        className={`w-full py-4 rounded-2xl font-display font-bold transition-all duration-300 ${
-          recommended
-            ? 'bg-slate-600 text-slate-400 cursor-not-allowed'
-            : 'bg-white/5 text-white border border-white/10 hover:bg-white/10'
-        }`}
-      >
-        {recommended ? 'В разработке' : 'Попробовать PRO'}
-      </button>
-    )}
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={onCtaClick}
+      className="w-full py-4 min-h-[44px] rounded-2xl font-display font-bold transition-all duration-300 flex items-center justify-center gap-2 bg-white/5 text-white border border-white/10 hover:bg-white/10"
+    >
+      Начать бесплатно
+      <ArrowUpRight size={18} />
+    </a>
   </motion.div>
 );
 
@@ -277,84 +371,84 @@ const ReviewsCarousel = () => {
         <ReviewCard
           name="Александр М."
           role="Android + Windows • ушёл с таблиц Excel"
-          text="Наконец-то перестал вести учёт в Excel! FinKeeper24 намного удобнее, а синхронизация между телефоном и компьютером работает мгновенно."
+          text="Перешёл с Excel. Вносить чеки с телефона намного быстрее, а дома на компьютере сразу видна вся картина за месяц."
           avatar="АМ"
           rating={5}
         />
         <ReviewCard
           name="Елена К."
           role="Веб-версия + Android • 4 месяца с FinKeeper24"
-          text="Пользуюсь уже 4 месяца. Очень нравится функция копилок — помогает откладывать на отпуск! Интерфейс красивый и понятный, разобралась за 10 минут."
+          text="Пользуюсь 4 месяца. Очень выручают копилки, с ними проще откладывать на отпуск. Интерфейс понятный, разобралась минут за десять."
           avatar="ЕК"
           rating={5}
         />
         <ReviewCard
           name="Дмитрий Б."
           role="macOS + Android • личный бюджет"
-          text="Как разработчик, ценю качественный софт. Здесь видно, что сделано с душой. Никакой рекламы, всё работает быстро. Desktop-версия для macOS — просто огонь!"
+          text="Понравилось, что нет рекламы и ничего не тормозит. Поставил десктоп-версию на macOS, на телефоне тоже всё под рукой."
           avatar="ДБ"
           rating={5}
         />
         <ReviewCard
           name="Павел Г."
           role="Windows + смартфон • полгода использования"
-          text="Хорошее приложение, пользуюсь уже полгода. Не хватает экспорта данных в Excel — иногда нужно добыть отчёт. Но в целом всё работает чётко, интерфейс удобный."
+          text="Пользуюсь полгода. Иногда не хватает выгрузки отчётов в Excel, но в повседневном учёте всё просто и удобно."
           avatar="ПГ"
           rating={4}
         />
         <ReviewCard
           name="Ольга С."
           role="Веб-версия + ПК • учёт и целевые копилки"
-          text="Работаю бухгалтером, поэтому порядок в финансах для меня важен. А FinKeeper24 теперь помогает мне вести мои личные бюджеты. Копилки — гениальная функция!"
+          text="На работе и так хватает сложных таблиц, а дома хотелось чего-то проще. Копилки здесь оказались самой полезной штукой."
           avatar="ОС"
           rating={5}
         />
         <ReviewCard
           name="Михаил П."
           role="Android (RuStore) • бесплатный тариф"
-          text="Бесплатной версии мне более чем достаточно! Веду учёт стипендии и подработок. Стал гораздо осознаннее тратить деньги. Рекомендую всем друзьям."
+          text="Бесплатной версии мне хватает с головой. Записываю стипендию и подработки, сразу видно, сколько реально остаётся до конца месяца."
           avatar="МП"
           rating={5}
         />
         <ReviewCard
           name="Анна и Игорь"
           role="Семейный бюджет • 2 смартфона Android"
-          text="Вдвоём ведём бюджет семьи на общем аккаунте. Очень удобно, что оба видим все операции в реальном времени, каждый на своём телефоне. Спасибо разработчикам!"
+          text="Ведём бюджет вдвоём на одном аккаунте. Удобно, что оба сразу видим общие траты, каждый со своего телефона."
           avatar="АИ"
           rating={5}
         />
         <ReviewCard
           name="Ирина В."
           role="Android + Web • планирование лимитов"
-          text="В целом приложение нравится: быстрое, красивое. Жаль нет пуш-уведомлений о плановых тратах, если выхожу за лимиты. Хотелось бы увидеть такую функцию."
+          text="В целом всё нравится, работает быстро. Не хватает только пуш-уведомлений, когда по категории подходишь к лимиту."
           avatar="ИВ"
           rating={4}
         />
         <ReviewCard
           name="Наталья Р."
           role="Android • быстрый учёт и офлайн-режим"
-          text="С ребёнком не всегда есть время записывать траты. Здесь можно добавить расход за 5 секунд! Офлайн-режим спасает, когда интернет пропадает."
+          text="С ребёнком особо некогда сидеть над бюджетом. Тут трата добавляется за пару секунд, а без интернета всё спокойно сохраняется локально."
           avatar="НР"
           rating={5}
         />
         <ReviewCard
           name="Сергей Л."
           role="Linux + Android • перешёл с CoinKeeper"
-          text="Перепробовал много приложений: Дзен-мани, CoinKeeper, 1Money. FinKeeper24 оказался проще, но есть ещё что было бы не плохо доработать."
+          text="Пробовал Дзен-мани, CoinKeeper и 1Money. Здесь всё оказалось проще, хотя некоторые мелочи ещё можно доработать."
           avatar="СЛ"
           rating={4}
         />
         <ReviewCard
           name="Татьяна Б."
           role="Android + планшет • расходы по категориям"
-          text="Мне 62 года, но приложение освоила легко. Крупные цифры, понятные кнопки. Теперь вижу все свои расходы по категориям. Внуки помогли разобраться."
+          text="Мне 62 года, но приложение освоила быстро. Крупные цифры, понятные кнопки, теперь вижу все траты по категориям."
           avatar="ТБ"
           rating={5}
         />
         <ReviewCard
           name="Владимир К."
           role="Android • планирование при нерегулярном доходе"
-          text="Работаю в такси, доходы нерегулярные. FinKeeper24 помогает планировать бюджет на месяц вперёд. По графикам смотрю, где можно сэкономить."
+          text="Работаю в такси, доход каждый день разный. С лимитами на месяц и графиками стало проще понимать, где можно ужаться."
           avatar="ВК"
           rating={5}
         />
@@ -403,9 +497,9 @@ export default function App() {
       <nav aria-label="Главная навигация" className={`fixed top-0 inset-x-0 z-50 px-4 sm:px-6 py-3.5 transition-all duration-500 ${scrolled ? 'bg-[#0A0F1E]/85 backdrop-blur-xl border-b border-white/10 shadow-2xl shadow-black/40' : 'bg-[#0A0F1E]/40 backdrop-blur-md'}`}>
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <a href="#" className="flex items-center gap-2.5 group min-w-0">
-            <img src="/purse.svg" alt="FinKeeper24 — логотип приложения домашней бухгалтерии" className="w-8 h-8 sm:w-9 sm:h-9 object-contain flex-shrink-0 group-hover:scale-105 transition-transform" />
+            <img src="/purse.svg" alt="FinKeeper24, логотип приложения домашней бухгалтерии" className="w-8 h-8 sm:w-9 sm:h-9 object-contain flex-shrink-0 group-hover:scale-105 transition-transform" />
             <span className="font-display font-bold text-base sm:text-lg md:text-xl tracking-tight text-white truncate">
-              FinKeeper24<span className="hidden lg:inline text-slate-text/75 font-medium text-base"> — Моя домашняя бухгалтерия</span>
+              FinKeeper24<span className="hidden lg:inline text-slate-text/75 font-medium text-base"> · домашняя бухгалтерия</span>
             </span>
           </a>
 
@@ -418,10 +512,10 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3 flex-shrink-0">
-            <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="hidden sm:inline-flex items-center justify-center px-4 py-2 min-h-[40px] rounded-full text-slate-text hover:text-white hover:bg-white/5 transition-all font-display font-semibold text-sm">
+            <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" onClick={() => trackGoal('open_web_click', { source: 'navbar' })} className="hidden sm:inline-flex items-center justify-center px-4 py-2 min-h-[40px] rounded-full text-slate-text hover:text-white hover:bg-white/5 transition-all font-display font-semibold text-sm">
               Войти
             </a>
-            <a href="#download" className="inline-flex items-center justify-center px-4 sm:px-5 py-2 min-h-[40px] sm:min-h-[42px] rounded-full bg-emerald-base/15 hover:bg-emerald-base/25 text-emerald-300 border border-emerald-base/30 backdrop-blur-md transition-all font-display font-semibold text-xs sm:text-sm">
+            <a href="#download" onClick={() => trackGoal('downloads_scroll_click', { source: 'navbar' })} className="inline-flex items-center justify-center px-4 sm:px-5 py-2 min-h-[40px] sm:min-h-[42px] rounded-full bg-emerald-base/15 hover:bg-emerald-base/25 text-emerald-300 border border-emerald-base/30 backdrop-blur-md transition-all font-display font-semibold text-xs sm:text-sm">
               Скачать
             </a>
           </div>
@@ -429,7 +523,7 @@ export default function App() {
       </nav>
 
       <main className="relative z-10" itemScope itemType="https://schema.org/SoftwareApplication">
-        <meta itemProp="name" content="FinKeeper24 — Моя домашняя бухгалтерия" />
+        <meta itemProp="name" content="FinKeeper24: домашняя бухгалтерия" />
         <meta itemProp="applicationCategory" content="FinanceApplication" />
         <meta itemProp="operatingSystem" content="Web, Android, Windows, macOS, Linux" />
         {/* Hero Section */}
@@ -450,22 +544,22 @@ export default function App() {
               </div>
               
               <motion.h1 variants={fadeUpVariants} className="font-display text-4xl sm:text-5xl md:text-5xl lg:text-6xl xl:text-[64px] font-extrabold leading-[1.08] mb-5 md:mb-6 tracking-[-0.03em] text-white">
-                Ваши финансы <br />
+                Личные и семейные финансы <br />
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-emerald-base to-emerald-500 text-glow">
-                  В идеальном балансе
+                  без таблиц Excel
                 </span>
               </motion.h1>
               
               <motion.p variants={fadeUpVariants} itemProp="description" className="text-slate-text/90 text-base sm:text-lg font-light leading-relaxed mb-8 sm:mb-10 max-w-2xl mx-auto">
-                Ведите личный и семейный бюджет без сложных таблиц Excel и привязки банковских карт. Записывайте траты за пару секунд, контролируйте лимиты по категориям и копите на цели — с мгновенной синхронизацией между смартфоном и ПК.
+                Записывайте доходы и траты за пару секунд, задавайте лимиты по категориям и откладывайте в копилки. Привязывать банковские карты не нужно, а данные сами синхронизируются между телефоном и компьютером.
               </motion.p>
               
               <motion.div variants={fadeUpVariants} className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
-                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto px-8 sm:px-10 py-4 sm:py-5 rounded-2xl bg-emerald-base text-main-bg font-display font-bold hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.3)] hover:-translate-y-1 flex items-center justify-center gap-3">
-                  Начать планирование бюджета <ArrowUpRight size={22} />
+                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" onClick={() => trackGoal('open_web_click', { source: 'hero' })} className="w-full sm:w-auto px-8 sm:px-10 py-4 sm:py-5 rounded-2xl bg-emerald-base text-main-bg font-display font-bold hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.3)] hover:-translate-y-1 flex items-center justify-center gap-3">
+                  Начать вести бюджет <ArrowUpRight size={22} />
                 </a>
-                <a href="#download" className="w-full sm:w-auto px-8 sm:px-10 py-4 sm:py-5 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all font-display font-semibold flex items-center justify-center gap-3 backdrop-blur-md">
-                  Загрузить приложение <Download size={22} />
+                <a href="#download" onClick={() => trackGoal('downloads_scroll_click', { source: 'hero' })} className="w-full sm:w-auto px-8 sm:px-10 py-4 sm:py-5 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all font-display font-semibold flex items-center justify-center gap-3 backdrop-blur-md">
+                  Скачать приложение <Download size={22} />
                 </a>
               </motion.div>
             </motion.div>
@@ -497,7 +591,7 @@ export default function App() {
                   </div>
                   <img
                     src={ASSETS.webDashboard}
-                    alt="Веб-версия домашней бухгалтерии FinKeeper24 — дашборд учета доходов, расходов и семейного бюджета"
+                    alt="Веб-версия домашней бухгалтерии FinKeeper24: экран учета доходов, расходов и семейного бюджета"
                     fetchPriority="high"
                     className="w-full max-h-[300px] sm:max-h-[440px] md:max-h-[560px] object-cover object-top rounded-lg md:rounded-xl shadow-2xl"
                   />
@@ -516,7 +610,7 @@ export default function App() {
                 <div className="w-full h-full rounded-[16px] sm:rounded-[26px] md:rounded-[34px] overflow-hidden relative bg-black border border-white/5">
                   <img
                     src={ASSETS.mobileDashboard}
-                    alt="Мобильное приложение FinKeeper24 на Android — главный экран контроля личных финансов"
+                    alt="Мобильное приложение FinKeeper24 на Android, главный экран учета личных финансов"
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -600,19 +694,19 @@ export default function App() {
 
               {/* Main text */}
               <motion.p variants={fadeUpVariants} className="font-display text-2xl md:text-3xl lg:text-4xl font-light leading-relaxed text-white/80 max-w-3xl mx-auto mb-6">
-                Знакомо это чувство, когда <span className="text-white font-semibold">к концу месяца вы уже не помните</span>, куда ушли деньги?
+                К концу месяца бывает сложно вспомнить, <span className="text-white font-semibold">куда разошлась зарплата</span>
               </motion.p>
               
               <motion.p variants={fadeUpVariants} className="font-display text-xl md:text-2xl font-light leading-relaxed text-slate-text/70 max-w-2xl mx-auto mb-10">
-                Заначка исчезает незаметно, а мечты о путешествии или новом ноутбуке снова откладываются.
+                Мелкие покупки съедают остаток, и до отпуска или крупной покупки всё время не доходят руки.
               </motion.p>
 
               {/* Pain points (vector icons instead of emojis) */}
               <motion.div variants={fadeUpVariants} className="flex flex-wrap items-center justify-center gap-3 md:gap-4 mb-12">
                 {[
-                  { icon: TrendingDown, text: 'Траты без контроля' },
-                  { icon: Flame, text: 'Деньги уходят незаметно' },
-                  { icon: Target, text: 'Крупные цели откладываются' },
+                  { icon: TrendingDown, text: 'Мелкие траты теряются' },
+                  { icon: Flame, text: 'Сложно держать лимит' },
+                  { icon: Target, text: 'До копилки не доходит остаток' },
                 ].map((item, i) => {
                   const PainIcon = item.icon;
                   return (
@@ -632,9 +726,10 @@ export default function App() {
                 href="https://app.finkeeper24.ru"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackGoal('open_web_click', { source: 'pain' })}
                 className="inline-flex items-center gap-3 px-10 py-6 rounded-2xl bg-emerald-base text-main-bg font-display font-bold text-lg hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.3)] hover:-translate-y-1"
               >
-                Пора взять свои финансы под контроль! <ArrowUpRight size={20} />
+                Открыть веб-версию <ArrowUpRight size={20} />
               </motion.a>
             </motion.div>
           </div>
@@ -656,10 +751,10 @@ export default function App() {
                 <span>Возможности</span>
               </motion.div>
               <motion.h2 variants={fadeUpVariants} className="font-display text-4xl sm:text-5xl md:text-5xl lg:text-6xl font-bold mb-5 tracking-tight text-white leading-[1.08]">
-                Полный порядок в личных и семейных финансах
+                Всё нужное для личного и семейного бюджета
               </motion.h2>
               <motion.p variants={fadeUpVariants} className="text-slate-text text-xl max-w-2xl font-light">
-                Инструменты для тех, кто ценит точность и скорость. Наглядная аналитика без сложных формул и рутины.
+                Доходы, расходы, месячные лимиты и накопления в одном месте, без формул и возни с ячейками.
               </motion.p>
             </motion.div>
 
@@ -676,7 +771,7 @@ export default function App() {
                   <FeatureIcon icon={PieChart} />
                   <h3 className="font-display text-2xl mb-4 text-white">Бюджеты по месяцам</h3>
                   <p className="text-slate-text leading-relaxed font-light mb-8">
-                    Планируйте бюджет на каждый месяц отдельно. Задавайте лимиты по категориям и сразу видьте, где вы в рамках плана, а где близки к перерасходу.
+                    Выделяйте лимиты на категории для каждого месяца. Сразу видно, сколько ещё можно потратить, а где бюджет уже на грани.
                   </p>
                   <div className="mt-auto relative w-full h-48 overflow-hidden rounded-2xl border border-white/10 bg-black/40 p-6">
                     <div className="flex flex-col gap-5">
@@ -718,9 +813,9 @@ export default function App() {
               <BentoCard span="md:col-span-2" className="glass-panel-hover">
                 <div className="flex flex-col h-full">
                   <FeatureIcon icon={Target} color="text-indigo-accent" />
-                  <h3 className="font-display text-2xl mb-4 text-white">Умные Копилки</h3>
+                  <h3 className="font-display text-2xl mb-4 text-white">Умные копилки</h3>
                   <p className="text-slate-text leading-relaxed font-light mb-8">
-                    Достигайте своих целей. Пополнения автоматически вычитаются из доступного бюджета месяца, чтобы вы не потратили лишнего.
+                    Откладывайте на конкретные цели. Пополнения сразу вычитаются из свободного остатка месяца, чтобы эти деньги не ушли на повседневные траты.
                   </p>
                   <div className="mt-auto relative w-full h-48 overflow-hidden rounded-2xl border border-white/10 bg-black/40 p-6 flex items-center justify-center">
                     <div className="relative w-36 h-36">
@@ -777,9 +872,9 @@ export default function App() {
                   </div>
                 </div>
                 <FeatureIcon icon={Activity} color="text-emerald-base" />
-                <h3 className="font-display text-xl mb-3 text-white">Наглядная аналитика</h3>
+                <h3 className="font-display text-xl mb-3 text-white">Графики и статистика</h3>
                 <p className="text-slate-text text-sm leading-relaxed font-light mb-6">
-                  Подробные дашборды, интерактивная круговая диаграмма структуры расходов и динамика баланса по месяцам.
+                  Круговая диаграмма по категориям и динамика по месяцам показывают, на что уходит больше всего денег.
                 </p>
                 <div className="mt-auto flex items-end gap-2 h-24 relative px-2">
                   {[40, 70, 45, 90, 65, 80, 50, 85, 60, 95, 55, 75].map((h, i) => (
@@ -804,9 +899,9 @@ export default function App() {
                 <div className="flex flex-col sm:flex-row gap-8 h-full">
                   <div className="flex-1">
                     <FeatureIcon icon={Zap} color="text-amber-400" />
-                    <h3 className="font-display text-2xl mb-4 text-white">Занимает секунды</h3>
+                    <h3 className="font-display text-2xl mb-4 text-white">Ввод за пару секунд</h3>
                     <p className="text-slate-text leading-relaxed font-light">
-                      Добавление покупки происходит быстрее, чем вы получите сдачу: выбор категории одним касанием и встроенный расчёт суммы (150 + 340) прямо в поле ввода.
+                      Записать покупку можно прямо на кассе. Выбираете категорию в одно нажатие, а сумму можно посчитать прямо в поле ввода, например 150 + 340.
                     </p>
                   </div>
                   <div className="flex flex-col gap-3 justify-center relative py-4">
@@ -878,9 +973,9 @@ export default function App() {
                 <div className="flex flex-col md:flex-row items-center gap-12 py-4">
                   <div className="flex-1 text-left">
                     <FeatureIcon icon={Lock} color="text-emerald-base" />
-                    <h3 className="font-display text-3xl mb-4 leading-tight text-white">Ваши данные — <br className="hidden lg:block"/> только ваши</h3>
+                    <h3 className="font-display text-3xl mb-4 leading-tight text-white">Ваши данные <br className="hidden lg:block"/> остаются у вас</h3>
                     <p className="text-slate-text text-lg leading-relaxed font-light max-w-xl">
-                      Никакой привязки банковских карт, чтения СМС и рекламных трекеров. База хранится локально на вашем устройстве и синхронизируется по защищённому каналу с сервером в РФ, а авто-бэкапы страхуют историю от случайного удаления.
+                      Приложение не просит привязывать банковские карты и не читает СМС. База хранится на вашем устройстве, синхронизируется с российским сервером через HTTPS, а резервные копии страхуют от случайного удаления.
                     </p>
                   </div>
                   <div className="flex flex-col sm:flex-row gap-6">
@@ -920,10 +1015,10 @@ export default function App() {
                 <span>Как это устроено</span>
               </motion.div>
               <motion.h2 variants={fadeUpVariants} className="font-display text-4xl md:text-5xl lg:text-6xl font-bold mb-6 tracking-tight text-white leading-[1.08]">
-                Три простых шага к системному бюджету
+                Быстрый старт за пару минут
               </motion.h2>
               <motion.p variants={fadeUpVariants} className="text-slate-text text-xl max-w-2xl mx-auto font-light leading-relaxed">
-                Никаких долгих настроек и изучения инструкций — начните вести учёт за одну минуту.
+                Долгих настроек и толстых инструкций нет. Можно открывать приложение и сразу записывать траты.
               </motion.p>
             </motion.div>
 
@@ -938,21 +1033,21 @@ export default function App() {
                 number="01"
                 icon={Download}
                 title="Установка"
-                desc="Откройте веб-версию в браузере или установите приложение на смартфон и компьютер. Регистрация займёт меньше минуты — без привязки карт и лишних анкет."
+                desc="Откройте веб-версию в браузере или поставьте приложение на телефон и компьютер. Регистрация без привязки карт и длинных анкет."
                 variants={fadeUpVariants}
               />
               <StepCard 
                 number="02"
                 icon={Wallet}
                 title="Первые записи"
-                desc="Используйте готовый стартовый набор категорий или настройте свои. Добавляйте доходы и расходы в пару касаний — со встроенным калькулятором прямо в поле суммы."
+                desc="Подойдёт готовый набор категорий, при желании его легко поменять под себя. В поле суммы работает встроенный калькулятор."
                 variants={fadeUpVariants}
               />
               <StepCard 
                 number="03"
                 icon={Activity}
-                title="Аналитика и цели"
-                desc="Смотрите структуру расходов на круговой диаграмме, сравнивайте динамику доходов и трат по месяцам и переводите свободный остаток в целевые копилки."
+                title="Графики и копилки"
+                desc="Смотрите доли трат на круговой диаграмме, сравнивайте месяцы и откладывайте свободный остаток в целевые копилки."
                 variants={fadeUpVariants}
               />
             </motion.div>
@@ -978,7 +1073,7 @@ export default function App() {
                 Честный доступ без скрытых подписок
               </motion.h2>
               <motion.p variants={fadeUpVariants} className="text-slate-text text-xl max-w-2xl mx-auto font-light leading-relaxed">
-                Весь основной функционал учёта и синхронизации доступен бесплатно. Расширенные семейные функции — в разработке.
+                Весь базовый учёт, лимиты, копилки и синхронизация бесплатны всегда. Для семейного бюджета и отчётов есть Семейный PRO с 14-дневным пробным периодом.
               </motion.p>
             </motion.div>
 
@@ -988,26 +1083,23 @@ export default function App() {
                 price="Бесплатно"
                 icon={Wallet}
                 href="https://app.finkeeper24.ru"
+                onCtaClick={() => trackGoal('open_web_click', { source: 'pricing' })}
                 features={[
-                  "Учет доходов и расходов",
-                  "Лимиты по категориям",
-                  "Умные копилки",
-                  "Локальное хранение данных",
-                  "Синхронизация между устройствами"
+                  "Учёт доходов и расходов",
+                  "Лимиты по категориям и копилки",
+                  "Локальное хранение и офлайн-режим",
+                  "Синхронизация до 2 активных устройств",
+                  "До 5 автоматических резервных копий"
                 ]}
               />
-              <PricingCard
-                recommended
-                disabled
-                title="Семейный PRO"
-                price="199 ₽"
-                icon={Star}
+              <ProPricingCard
+                onBuyClick={(planId) => trackGoal('pro_buy_click', { plan: planId, source: 'pricing' })}
                 features={[
-                  "Неограниченно устройств",
-                  "Совместный семейный доступ с ролями",
-                  "Расширенный архив резервных копий",
-                  "Глубокая аналитика и экспорт отчётов",
-                  "Приоритетная поддержка"
+                  "Совместный семейный доступ до 5 участников с гибкими ролями",
+                  "Личные категории, доходы, расходы и копилки с настройкой видимости",
+                  "Глубокая аналитика за 12+ месяцев и экспорт в Excel (.xlsx) и CSV",
+                  "Архив до 30 резервных копий, закрепление и экспорт в JSON",
+                  "Неограниченно активных устройств и управление сессиями"
                 ]}
               />
             </div>
@@ -1034,10 +1126,10 @@ export default function App() {
                   <span>Все платформы</span>
                 </motion.div>
                 <motion.h2 variants={fadeUpVariants} className="font-display text-4xl sm:text-5xl md:text-5xl lg:text-6xl font-bold mb-6 md:mb-8 leading-[1.05] text-center lg:text-left text-white tracking-tight">
-                  Один аккаунт — на смартфоне, ноутбуке и ПК
+                  Один аккаунт на телефоне, ноутбуке и ПК
                 </motion.h2>
                 <motion.p variants={fadeUpVariants} className="text-slate-text text-xl mb-12 font-light leading-relaxed text-center lg:text-left max-w-xl mx-auto lg:mx-0">
-                  Мы создали FinKeeper24 так, чтобы он был доступен везде. Ваша бухгалтерия мгновенно синхронизируется между смартфоном, планшетом и компьютером.
+                  Открывайте учёт там, где удобнее сейчас. Записи сами синхронизируются между смартфоном, планшетом и компьютером.
                 </motion.p>
                 
                 <motion.div variants={staggerContainer} className="space-y-4">
@@ -1045,22 +1137,25 @@ export default function App() {
                     primary
                     icon={Monitor} 
                     title="Web-версия" 
-                    desc="Мгновенный доступ через любой современный браузер" 
+                    desc="Работает в любом браузере без установки" 
                     url="https://app.finkeeper24.ru" 
                     badge="Рекомендуем"
+                    onClick={() => trackGoal('open_web_click', { source: 'platforms' })}
                   />
                   <div className="grid sm:grid-cols-2 gap-4 items-stretch">
                     <PlatformLink 
                       icon={Smartphone} 
                       title="Android" 
                       desc="• RuStore • APK • Play Store" 
-                      url="https://www.rustore.ru/catalog/app/ru.homebudget.finkeeper" 
+                      url="https://www.rustore.ru/catalog/app/ru.homebudget.finkeeper"
+                      onClick={() => trackGoal('rustore_click', { source: 'platforms' })}
                     />
                     <PlatformLink 
                       icon={Monitor} 
                       title="Desktop" 
                       desc="• Windows • macOS • Linux" 
-                      url="/downloads.html" 
+                      url="/downloads.html"
+                      onClick={() => trackGoal('downloads_page_click', { source: 'platforms' })}
                     />
                   </div>
                 </motion.div>
@@ -1072,8 +1167,8 @@ export default function App() {
                 >
                   <div className="flex flex-col items-center text-center p-4 rounded-2xl bg-emerald-base/5 border border-emerald-base/20 backdrop-blur-sm group hover:bg-emerald-base/10 transition-all duration-300">
                     <ShieldCheck size={28} className="text-emerald-base mb-3 group-hover:scale-110 transition-transform duration-300" />
-                    <span className="text-base font-display font-bold text-white">100% Приватность</span>
-                    <span className="text-xs text-slate-text/70 mt-1 font-light">Ваши данные под защитой</span>
+                    <span className="text-base font-display font-bold text-white">Без привязки карт</span>
+                    <span className="text-xs text-slate-text/70 mt-1 font-light">Доступ к банку не нужен</span>
                   </div>
                   <div className="flex flex-col items-center text-center p-4 rounded-2xl bg-amber-400/5 border border-amber-400/20 backdrop-blur-sm group hover:bg-amber-400/10 transition-all duration-300">
                     <Star size={28} className="text-amber-400 mb-3 group-hover:scale-110 transition-transform duration-300" />
@@ -1262,10 +1357,10 @@ export default function App() {
                 <span>Отзывы</span>
               </motion.div>
               <motion.h2 variants={fadeUpVariants} className="font-display text-4xl md:text-5xl lg:text-6xl font-bold mb-6 tracking-tight text-white leading-[1.08]">
-                Опыт реального использования
+                Отзывы пользователей
               </motion.h2>
               <motion.p variants={fadeUpVariants} className="text-slate-text text-xl max-w-2xl mx-auto font-light leading-relaxed">
-                Как FinKeeper24 помогает навести порядок в личном и семейном бюджете
+                Что пишут те, кто перешёл с таблиц и других трекеров
               </motion.p>
             </motion.div>
 
@@ -1309,23 +1404,23 @@ export default function App() {
             >
               <AccordionItem
                 question="Чем FinKeeper24 лучше таблиц Excel для домашней бухгалтерии?"
-                answer="В отличие от громоздких таблиц Excel, вам не нужно вручную настраивать формулы и сводные графики. Вы записываете трату со смартфона за 3 секунды прямо на кассе, а приложение само считает остаток бюджета по категориям, вычитает пополнения копилок из свободных средств, строит наглядные диаграммы и мгновенно синхронизирует данные с компьютером."
+                answer="В отличие от таблиц Excel, здесь не нужно вручную собирать формулы и сводные графики. Расход добавляется с телефона за пару секунд прямо на кассе, а приложение само считает остаток по категориям, вычитает пополнения копилок из свободных средств, строит диаграммы и синхронизирует данные с компьютером."
               />
               <AccordionItem
                 question="Где хранятся мои данные?"
-                answer="Все данные хранятся непосредственно на ваших устройствах — в памяти приложения для мгновенного офлайн-доступа, а также в зашифрованном виде на защищённом сервере в РФ для синхронизации между вашими устройствами и создания резервных копий. Никто не имеет доступа к вашей финансовой информации."
+                answer="Данные хранятся локально на ваших устройствах (в памяти приложения для работы без интернета) и на сервере в РФ для синхронизации между устройствами и резервных копий. Передача идёт по защищённому соединению HTTPS."
               />
               <AccordionItem
                 question="Это безопасно?"
-                answer="Абсолютно. FinKeeper24 не требует привязки банковских карт или доступа к вашим банковским аккаунтам. Мы не собираем лишние персональные данные, не показываем рекламу и не передаем информацию третьим лицам."
+                answer="FinKeeper24 не просит привязывать банковские карты и не запрашивает доступ к банковским аккаунтам. Мы не собираем лишние данные, не показываем рекламу и не передаём информацию третьим лицам."
               />
               <AccordionItem
                 question="Как работает синхронизация и офлайн-режим?"
-                answer="Синхронизация происходит мгновенно при наличии интернета. Если вы внесли расходы или доходы офлайн (например, в магазине или в дороге без связи), они сохранятся локально и автоматически обновятся на остальных устройствах при первом выходе в сеть."
+                answer="При наличии интернета данные сразу обновляются на всех устройствах. Если вы внесли расходы или доходы без сети (например, в магазине или дороге), они сохранятся локально и автоматически уйдут на сервер, как только появится связь."
               />
               <AccordionItem
                 question="Можно ли восстановить данные при ошибке?"
-                answer="Да, на сервере автоматически создаются резервные копии вашей бухгалтерии, а также вы можете создавать их самостоятельно в любой момент. Если вы случайно удалили запись или допустили ошибку при заполнении сумм доходов, расходов или копилок, данные можно восстановить из последней сохранённой копии в один клик."
+                answer="Да, на сервере автоматически создаются резервные копии, плюс вы можете сделать копию вручную в любой момент. Если вы случайно удалили запись или ошиблись в сумме, состояние можно откатить из последней копии в один клик."
               />
             </motion.div>
           </div>
@@ -1343,33 +1438,16 @@ export default function App() {
               transition={{ duration: 1 }}
             >
               <h2 className="font-display text-4xl md:text-6xl lg:text-7xl font-black text-white mb-10 tracking-tight leading-tight">
-                Готовы взять финансы <br /> 
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 to-emerald-500 text-glow">под полный контроль?</span>
+                Попробуйте вести бюджет <br /> 
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 to-emerald-500 text-glow">в FinKeeper24</span>
               </h2>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
-                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto px-12 py-6 rounded-2xl bg-emerald-base text-main-bg font-display font-bold text-lg hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.4)] hover:-translate-y-1 flex items-center justify-center gap-3">
-                  Начать использование <ArrowUpRight size={24} />
+                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" onClick={() => trackGoal('open_web_click', { source: 'final_cta' })} className="w-full sm:w-auto px-12 py-6 rounded-2xl bg-emerald-base text-main-bg font-display font-bold text-lg hover:bg-emerald-400 transition-all shadow-[0_20px_40px_-10px_rgba(16,185,129,0.4)] hover:-translate-y-1 flex items-center justify-center gap-3">
+                  Открыть веб-версию <ArrowUpRight size={24} />
                 </a>
               </div>
             </motion.div>
           </div>
-        </section>
-
-        {/* Semantic SEO Indexing Block (Screen-Reader & Search Crawler Accessible) */}
-        <section aria-label="Обзор возможностей домашней бухгалтерии FinKeeper24" className="sr-only">
-          <h2>Бесплатная программа и приложение для домашней бухгалтерии, учёта личных финансов и семейного бюджета</h2>
-          <p>
-            FinKeeper24 (ФинКипер 24) — современная кроссплатформенная система ведения домашней бухгалтерии и контроля личных финансов, созданная как удобная замена громоздким таблицам Excel и Google Таблицам. Приложение помогает вести учёт ежедневных расходов и доходов, планировать семейный бюджет на месяц, устанавливать лимиты трат по категориям и копить деньги на финансовые цели.
-          </p>
-          <h3>Ключевые преимущества и сценарии использования</h3>
-          <ul>
-            <li>Ведение семейного бюджета на нескольких устройствах: общий доступ для супругов и семьи с мгновенной синхронизацией через облако.</li>
-            <li>Контроль расходов и доходов по категориям: продукты, жильё, транспорт, здоровье, развлечения, кредиты, подписки и собственные категории.</li>
-            <li>Умные финансовые копилки: накопление на отпуск, автомобиль, ремонт, финансовую подушку безопасности с автоматическим учётом отложенных сумм в балансе месяца.</li>
-            <li>Работа на всех платформах: веб-приложение в браузере, мобильное приложение для Android (RuStore, APK), настольная программа для Windows 10 и Windows 11, macOS и Linux (DEB-пакет для Ubuntu/Debian, пакет finkeeper24-bin в AUR для Arch Linux и CachyOS).</li>
-            <li>Офлайн-учёт финансов без интернета: добавление чеков и трат в дороге или магазине с последующей автоматической синхронизацией.</li>
-            <li>Безопасность и приватность: работа без привязки банковских карт и без риска утечки банковских данных, автоматические резервные копии (бэкапы) финансовой истории.</li>
-          </ul>
         </section>
 
       </main>
@@ -1381,7 +1459,7 @@ export default function App() {
             {/* Brand */}
             <div className="flex flex-col items-center md:items-start gap-3">
               <div className="flex items-center gap-2.5">
-                <img src="/purse.svg" alt="FinKeeper24 — логотип домашней бухгалтерии" className="w-9 h-9 object-contain" />
+                <img src="/purse.svg" alt="FinKeeper24, логотип домашней бухгалтерии" className="w-9 h-9 object-contain" />
                 <span className="font-display font-semibold text-lg tracking-tight text-white">FinKeeper24</span>
               </div>
               <p className="text-slate-text/50 text-sm font-light max-w-[240px] text-center md:text-left">Домашняя бухгалтерия и учёт финансов для всех ваших устройств</p>
@@ -1397,7 +1475,12 @@ export default function App() {
                 <a href="#reviews" className="hover:text-emerald-base transition-colors duration-300">Отзывы</a>
                 <a href="#faq" className="hover:text-emerald-base transition-colors duration-300">FAQ</a>
                 <a href="#download" className="hover:text-emerald-base transition-colors duration-300">Скачать</a>
-                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-base transition-colors duration-300">Войти</a>
+                <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" onClick={() => trackGoal('open_web_click', { source: 'footer' })} className="hover:text-emerald-base transition-colors duration-300">Войти</a>
+              </div>
+              <div className="flex flex-wrap justify-center md:justify-start gap-x-5 gap-y-1.5 text-xs text-slate-text/45 pt-1">
+                <a href="/zamena-excel.html" className="hover:text-emerald-base transition-colors duration-300">Замена Excel</a>
+                <a href="/linux-budget.html" className="hover:text-emerald-base transition-colors duration-300">Версия для Linux</a>
+                <a href="/semejnyj-byudzhet.html" className="hover:text-emerald-base transition-colors duration-300">Бюджет без карт</a>
               </div>
             </div>
 
@@ -1421,8 +1504,10 @@ export default function App() {
           {/* Divider */}
           <div className="border-t border-white/5 pt-8">
             {/* Legal links */}
-            <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-slate-text/40 mb-6">
+            <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-slate-text/45 mb-4">
               <p className="font-mono">&copy; {new Date().getFullYear()} FinKeeper24. Все права защищены.</p>
+              <span className="hidden sm:inline text-slate-text/20">•</span>
+              <a href="/offer.html" className="hover:text-emerald-base transition-colors duration-300">Публичная оферта</a>
               <span className="hidden sm:inline text-slate-text/20">•</span>
               <a href="/privacy.html" className="hover:text-emerald-base transition-colors duration-300">Политика конфиденциальности</a>
               <span className="hidden sm:inline text-slate-text/20">•</span>
@@ -1430,8 +1515,11 @@ export default function App() {
               <span className="hidden sm:inline text-slate-text/20">•</span>
               <a href="/downloads.html" className="hover:text-emerald-base transition-colors duration-300">Все загрузки</a>
             </div>
+            <p className="text-[11px] text-slate-text/40 text-center mb-5 font-light">
+              Самозанятый (НПД): Милешко Владимир Викторович • ИНН 463248808736 • finkeeper24@yandex.ru
+            </p>
             <div className="text-[10px] leading-relaxed text-slate-text/25 font-light max-w-3xl mx-auto text-center">
-              FinKeeper24 — бесплатное кроссплатформенное приложение и онлайн-сервис для ведения домашней бухгалтерии, учёта личных финансов и планирования семейного бюджета. Контролируйте ежедневные расходы и доходы, создавайте умные копилки на мечту, устанавливайте месячные лимиты по категориям и анализируйте финансовую статистику на любых устройствах: в браузере (Web), на смартфонах Android (RuStore, APK), а также на компьютерах Windows, macOS и Linux (DEB, AUR). Современная, быстрая и безопасная альтернатива финансовым таблицам Excel с поддержкой офлайн-режима и автоматическим резервным копированием.
+              FinKeeper24: бесплатное приложение и веб-сервис для домашней бухгалтерии, личных финансов и семейного бюджета. Записывайте расходы и доходы, откладывайте в копилки на цели, задавайте месячные лимиты по категориям и смотрите графики в браузере (Web), на Android (RuStore, APK), Windows, macOS и Linux (DEB, AUR). Работает без интернета и делает автоматические резервные копии вместо сложных таблиц Excel.
             </div>
           </div>
         </div>

@@ -1,12 +1,14 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Plus, Edit2, Trash2, Check, X, CalendarDays } from 'lucide-react';
 import api, { getCategories, getIncomeSources } from '../api';
-import type { Category, IncomeSource } from '../api';
+import type { Category, IncomeSource, VisibilityScope } from '../api';
 import { formatCurrency, evalAmount, isAmountExpression } from '../utils';
 import Modal from '../components/Modal';
 import PageState from '../components/PageState';
 import StatusBanner from '../components/StatusBanner';
 import { useDataChanged } from '../hooks/useWebSocket';
+import { useAuth, useFamily } from '../context/AuthContext';
+import { AuthorBadge, VisibilityBadge, VisibilityPicker } from '../components/VisibilitySelector';
 
 type TabType = 'expenses' | 'income';
 
@@ -15,16 +17,20 @@ interface FixedFormData {
     fixedAmount: string;
     autoDay: string;
     requireConfirm: boolean;
+    visibility: VisibilityScope;
 }
 
-const emptyFixedForm: FixedFormData = { name: '', fixedAmount: '', autoDay: '', requireConfirm: false };
+const emptyFixedForm: FixedFormData = { name: '', fixedAmount: '', autoDay: '', requireConfirm: false, visibility: 'family' };
 
 const Categories: React.FC = () => {
+    const { user } = useAuth();
+    const { inFamily, permissions } = useFamily();
     const [activeTab, setActiveTab] = useState<TabType>('expenses');
     const [categories, setCategories] = useState<Category[]>([]);
     const [incomeSources, setIncomeSources] = useState<IncomeSource[]>([]);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [newName, setNewName] = useState('');
+    const [newVisibility, setNewVisibility] = useState<VisibilityScope>('family');
 
     // Editing state
     const [editingId, setEditingId] = useState<number | null>(null);
@@ -72,7 +78,14 @@ const Categories: React.FC = () => {
     }, [fetchData]);
 
     // Refresh on WebSocket data changes
-    useDataChanged(['category', 'income_source', 'all'], () => { void fetchData(); });
+    useDataChanged(['category', 'income_source', 'family', 'all'], () => { void fetchData(); });
+
+    const canMutateCategory = (item: Category | IncomeSource) => {
+        if (!inFamily) return true;
+        const vis = item.visibility || 'family';
+        if (vis !== 'family') return item.author_user_id === user?.id;
+        return permissions.canManageCategoriesAndBudgets;
+    };
 
     const handleAdd = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -81,10 +94,14 @@ const Categories: React.FC = () => {
         setActionError(null);
         setIsSubmitting(true);
         try {
+            const payload = {
+                name: trimmedName,
+                ...(inFamily ? { visibility: newVisibility } : {}),
+            };
             if (activeTab === 'expenses') {
-                await api.post('/categories', { name: trimmedName });
+                await api.post('/categories', payload);
             } else {
-                await api.post('/income_sources', { name: trimmedName });
+                await api.post('/income_sources', payload);
             }
             setIsModalOpen(false);
             setNewName('');
@@ -163,7 +180,10 @@ const Categories: React.FC = () => {
     const openAddFixed = () => {
         setActionError(null);
         setEditingFixedId(null);
-        setFixedForm(emptyFixedForm);
+        setFixedForm({
+            ...emptyFixedForm,
+            visibility: inFamily && !permissions.canManageCategoriesAndBudgets ? 'personal' : 'family',
+        });
         setIsFixedModalOpen(true);
     };
 
@@ -175,6 +195,7 @@ const Categories: React.FC = () => {
             fixedAmount: item.fixed_amount != null ? String(item.fixed_amount) : '',
             autoDay: item.auto_day != null ? String(item.auto_day) : '',
             requireConfirm: item.require_confirm === 1,
+            visibility: item.visibility || 'family',
         });
         setIsFixedModalOpen(true);
     };
@@ -194,22 +215,18 @@ const Categories: React.FC = () => {
         setIsSubmitting(true);
         try {
             const endpoint = activeTab === 'expenses' ? '/categories' : '/income_sources';
+            const body = {
+                name: trimmedName,
+                is_fixed: 1,
+                fixed_amount: amount,
+                auto_day: day,
+                require_confirm: fixedForm.requireConfirm ? 1 : 0,
+                ...(inFamily ? { visibility: fixedForm.visibility } : {}),
+            };
             if (editingFixedId) {
-                await api.put(`${endpoint}/${editingFixedId}`, {
-                    name: trimmedName,
-                    is_fixed: 1,
-                    fixed_amount: amount,
-                    auto_day: day,
-                    require_confirm: fixedForm.requireConfirm ? 1 : 0,
-                });
+                await api.put(`${endpoint}/${editingFixedId}`, body);
             } else {
-                await api.post(endpoint, {
-                    name: trimmedName,
-                    is_fixed: 1,
-                    fixed_amount: amount,
-                    auto_day: day,
-                    require_confirm: fixedForm.requireConfirm ? 1 : 0,
-                });
+                await api.post(endpoint, body);
             }
             setIsFixedModalOpen(false);
             setFixedForm(emptyFixedForm);
@@ -299,7 +316,12 @@ const Categories: React.FC = () => {
                     <p className="text-sm text-slate-500 dark:text-[var(--color-text-muted)] mt-0.5">Настройка статей доходов и расходов</p>
                 </div>
                 <button
-                    onClick={() => setIsModalOpen(true)}
+                    onClick={() => {
+                        setActionError(null);
+                        setNewName('');
+                        setNewVisibility(inFamily && !permissions.canManageCategoriesAndBudgets ? 'personal' : 'family');
+                        setIsModalOpen(true);
+                    }}
                     className="flex items-center gap-2 bg-[var(--color-primary)] text-white px-5 py-2.5 rounded-xl hover:opacity-90 transition-all shadow-sm hover:shadow-md font-medium"
                 >
                     <Plus className="w-5 h-5" />
@@ -355,13 +377,15 @@ const Categories: React.FC = () => {
                         {fixedItems.map(item => (
                             <li key={item.id} className="p-4 px-6 hover:bg-[var(--color-surface-soft)] dark:hover:bg-[#1a222d] flex items-center justify-between group transition-colors">
                                 <div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <span className="font-medium text-slate-700 dark:text-[var(--color-text-main)]">{item.name}</span>
+                                        {inFamily && <VisibilityBadge visibility={item.visibility} />}
+                                        {inFamily && item.visibility !== 'family' && <AuthorBadge authorName={item.author_name} />}
                                         {item.require_confirm === 1 && (
                                             <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400 bg-amber-100/70 dark:bg-amber-900/40 border border-amber-200/60 dark:border-amber-800/50 px-2 py-0.5 rounded-lg" title={activeTab === 'expenses'
                                                 ? 'Платёж не списывается автоматически — ждёт кнопки «Оплачено» на экране Месяц'
                                                 : 'Доход не записывается автоматически — ждёт кнопки «Получено» на экране Месяц'}>
-                                                ✋ вручную
+                                                вручную
                                             </span>
                                         )}
                                     </div>
@@ -369,6 +393,7 @@ const Categories: React.FC = () => {
                                         {item.fixed_amount != null ? formatCurrency(item.fixed_amount) : '—'} · {item.auto_day} числа
                                     </div>
                                 </div>
+                                {canMutateCategory(item) && (
                                 <div className="flex items-center gap-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                                     <button onClick={() => openEditFixed(item)} aria-label="Редактировать" title="Редактировать" className="p-2 text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors">
                                         <Edit2 className="w-4 h-4" />
@@ -377,6 +402,7 @@ const Categories: React.FC = () => {
                                         <Trash2 className="w-4 h-4" />
                                     </button>
                                 </div>
+                                )}
                             </li>
                         ))}
                     </ul>
@@ -420,7 +446,12 @@ const Categories: React.FC = () => {
                                 </div>
                             ) : (
                                 <>
-                                    <span className="font-medium text-slate-700 dark:text-[var(--color-text-main)]">{item.name}</span>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-medium text-slate-700 dark:text-[var(--color-text-main)]">{item.name}</span>
+                                        {inFamily && <VisibilityBadge visibility={item.visibility} />}
+                                        {inFamily && item.visibility !== 'family' && <AuthorBadge authorName={item.author_name} />}
+                                    </div>
+                                    {canMutateCategory(item) && (
                                     <div className="flex items-center gap-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                                         <button onClick={() => startEdit(item)} aria-label="Редактировать" title="Редактировать" className="p-2 text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors">
                                             <Edit2 className="w-4 h-4" />
@@ -429,6 +460,7 @@ const Categories: React.FC = () => {
                                             <Trash2 className="w-4 h-4" />
                                         </button>
                                     </div>
+                                    )}
                                 </>
                             )}
                         </li>
@@ -453,6 +485,13 @@ const Categories: React.FC = () => {
                             placeholder="Введите название..."
                         />
                     </div>
+                    {inFamily && (
+                        <VisibilityPicker
+                            value={newVisibility}
+                            onChange={setNewVisibility}
+                            allowFamily={permissions.canManageCategoriesAndBudgets}
+                        />
+                    )}
                     {actionError ? (
                         <StatusBanner variant="error">
                             {actionError}
@@ -568,6 +607,13 @@ const Categories: React.FC = () => {
                             </span>
                         </span>
                     </label>
+                    {inFamily && (
+                        <VisibilityPicker
+                            value={fixedForm.visibility}
+                            onChange={(v) => setFixedForm(f => ({ ...f, visibility: v }))}
+                            allowFamily={permissions.canManageCategoriesAndBudgets}
+                        />
+                    )}
                     {actionError ? (
                         <StatusBanner variant="error">
                             {actionError}

@@ -147,6 +147,120 @@ export interface DebugTokenPreview {
     expiresAt: string;
 }
 
+export interface EntitlementFeatures {
+    exportReports: boolean;
+    extendedAnalytics: boolean;
+    extendedBackups: boolean;
+    unlimitedDevices: boolean;
+    familyAccess: boolean;
+    prioritySupport: boolean;
+}
+
+export interface EntitlementLimits {
+    maxBackups: number;
+    maxDevices: number;
+    analyticsMonths: number;
+    maxFamilyMembers: number;
+}
+
+export interface Entitlements {
+    plan: string;
+    status: string;
+    isPro: boolean;
+    isTrial: boolean;
+    isLifetime?: boolean;
+    trialUsed: boolean;
+    canStartTrial: boolean;
+    startedAt: string | null;
+    expiresAt: string | null;
+    daysRemaining: number | null;
+    source: string;
+    inheritedFromFamily?: boolean;
+    familyOwnerName?: string | null;
+    features: EntitlementFeatures;
+    limits: EntitlementLimits;
+}
+
+export type FamilyRole = 'owner' | 'partner' | 'member';
+export type VisibilityScope = 'family' | 'personal' | 'private';
+export type HiddenTotalsMode = 'exclude' | 'masked_row';
+export type ViewScope = 'all' | 'own' | 'none';
+export type EditScope = 'all' | 'own' | 'none';
+export type PersonalSharingMode = 'none' | 'selected' | 'all';
+
+export interface RolePermissionSet {
+    expensesView: ViewScope;
+    incomesView: ViewScope;
+    savingsView: boolean;
+    canAddExpenses: boolean;
+    canAddIncomes: boolean;
+    editDeleteScope: EditScope;
+    canManageCategoriesAndBudgets: boolean;
+    canManageSavingsAndPlanned: boolean;
+}
+
+export interface RolePermissions {
+    partner: RolePermissionSet;
+    member: RolePermissionSet;
+}
+
+export interface PersonalSharingEntry {
+    mode: PersonalSharingMode;
+    allowedUserIds: number[];
+}
+
+export interface PersonalSharingSettings {
+    categories: PersonalSharingEntry;
+    incomes: PersonalSharingEntry;
+    expenses: PersonalSharingEntry;
+    savings: PersonalSharingEntry;
+}
+
+export interface FamilyMember {
+    id: number;
+    userId: number;
+    username: string;
+    role: FamilyRole;
+    joinedAt: string;
+    isCurrentUser: boolean;
+    permissionsOverride: Partial<RolePermissionSet> | null;
+    effectivePermissions: RolePermissionSet | null;
+}
+
+export interface FamilyInvite {
+    id: number;
+    code: string;
+    role: 'partner' | 'member';
+    expiresAt: string;
+    createdAt: string;
+}
+
+export interface FamilyGroup {
+    id: number;
+    name: string;
+    ownerUserId: number;
+    hiddenTotalsMode: HiddenTotalsMode;
+    rolePermissions: RolePermissions;
+}
+
+export interface FamilyStatusResponse {
+    inFamily: boolean;
+    group: FamilyGroup | null;
+    role: FamilyRole | null;
+    effectivePermissions: RolePermissionSet;
+    personalSharing: PersonalSharingSettings;
+    members: FamilyMember[];
+    invites: FamilyInvite[];
+    maxMembers: number;
+}
+
+export interface MaskedSummaryRow {
+    author_user_id: number;
+    author_name: string;
+    count: number;
+    total_amount: number;
+}
+
 export interface User {
     id: number;
     username: string;
@@ -164,6 +278,8 @@ export interface User {
         email: string | null;
         emailVerified: boolean;
     }>;
+    entitlements?: Entitlements;
+    family?: FamilyStatusResponse;
 }
 
 export interface AuthResponse {
@@ -244,17 +360,117 @@ export interface BackupEntrySummary {
 export interface BackupEntry {
     id: number;
     createdAt: string;
+    isPinned?: boolean;
     sizeBytes: number;
     summary: BackupEntrySummary;
 }
 
 export interface BackupListResponse {
     backups: BackupEntry[];
+    maxBackups?: number;
+    isExtended?: boolean;
 }
 
 export interface RestoreBackupResponse {
     success: boolean;
     backup: BackupEntry;
+}
+
+export interface UserSessionEntry {
+    id: number;
+    platform: string;
+    deviceName: string;
+    ip: string | null;
+    createdAt: string;
+    lastUsedAt: string;
+    expiresAt: string;
+    isCurrent: boolean;
+}
+
+export interface UserSessionsResponse {
+    sessions: UserSessionEntry[];
+    maxDevices: number;
+    isUnlimited: boolean;
+}
+
+export interface BillingMutationResponse {
+    success: boolean;
+    entitlements: Entitlements;
+}
+
+export interface BillingPlan {
+    id: 'month_1' | 'month_3' | 'month_6' | 'year_1';
+    title: string;
+    shortTitle: string;
+    amountRub: number;
+    durationDays: number;
+    months: number;
+    pricePerMonthRub: number;
+    discountPercent: number;
+    badge: string | null;
+}
+
+export interface BillingCatalogResponse {
+    provider: 'mock' | 'yookassa' | 'disabled';
+    paymentsEnabled: boolean;
+    isSandbox: boolean;
+    plans: BillingPlan[];
+}
+
+export interface CreateBillingPaymentResponse {
+    paymentId: number;
+    externalPaymentId: string;
+    planId: string;
+    planTitle: string;
+    amountRub: number;
+    status: string;
+    confirmationUrl: string;
+    provider: string;
+    isSandbox: boolean;
+}
+
+export interface BillingPaymentEntry {
+    id: number;
+    provider: string;
+    externalPaymentId: string | null;
+    planId: string;
+    planTitle: string;
+    amountRub: number;
+    status: 'pending' | 'succeeded' | 'canceled' | 'refunded' | string;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface AnalyticsCategoryComparison {
+    categoryId: number;
+    categoryName: string;
+    currentAmount: number;
+    previousAmount: number;
+    deltaAmount: number;
+    deltaPercent: number | null;
+}
+
+export interface AnalyticsInsightsResponse {
+    year: number;
+    month: number;
+    burnRate: {
+        totalExpenses: number;
+        plannedExpenses: number;
+        daysInMonth: number;
+        elapsedDays: number;
+        dailyBurnRate: number;
+        projectedLinearExpenses: number;
+        projectedWithPlannedExpenses: number;
+    };
+    comparison: {
+        previousYear: number;
+        previousMonth: number;
+        previousMonthIncome: number;
+        previousMonthExpenses: number;
+        expenseDeltaAmount: number;
+        expenseDeltaPercent: number | null;
+        categories: AnalyticsCategoryComparison[];
+    };
 }
 
 export const loginUser = (data: AuthData) => api.post<AuthResponse>('/auth/login', data);
@@ -283,6 +499,53 @@ export const requestEmailVerification = () => api.post<UserEmailVerificationRequ
 export const getBackupEntries = () => api.get<BackupListResponse>('/user/backups');
 export const restoreBackup = (backupId: number, confirmationText: string) => api.post<RestoreBackupResponse>('/user/restore', { backupId, confirmationText });
 export const createManualBackup = () => api.post('/user/backup');
+export const togglePinBackup = (backupId: number, isPinned?: boolean) =>
+    api.put<{ success: boolean; backup: BackupEntry }>(`/user/backups/${backupId}/pin`, isPinned !== undefined ? { isPinned } : {});
+export const exportBackupJson = (backupId: number) =>
+    api.get<Blob>(`/user/backups/${backupId}/export`, { responseType: 'blob' });
+export const importBackupJson = (payload: { backup: unknown; restoreImmediately?: boolean; confirmationText?: string }) =>
+    api.post<{ success: boolean; restored: boolean; backup: BackupEntry }>('/user/backups/import', payload);
+
+export const getUserSessions = () => api.get<UserSessionsResponse>('/user/sessions');
+export const revokeUserSession = (sessionId: number) =>
+    api.delete<{ success: boolean; id: number }>(`/user/sessions/${sessionId}`);
+
+export const getBillingStatus = () => api.get<{ entitlements: Entitlements }>('/billing/status');
+export const getBillingPlans = () => api.get<BillingCatalogResponse>('/billing/plans');
+export const createBillingPayment = (data: { planId: string; clientPlatform?: string; returnUrl?: string }) =>
+    api.post<CreateBillingPaymentResponse>('/billing/create-payment', data);
+export const getBillingPayments = () => api.get<{ payments: BillingPaymentEntry[] }>('/billing/payments');
+export const syncBillingPayment = (paymentId: number) =>
+    api.get<{ payment: BillingPaymentEntry; entitlements: Entitlements }>(`/billing/payments/${paymentId}/sync`);
+export const startFreeTrial = () => api.post<BillingMutationResponse>('/billing/start-trial');
+export const redeemPromoCode = (code: string) => api.post<BillingMutationResponse>('/billing/redeem-promo', { code });
+
+// Family Access
+export const getFamilyStatus = () => api.get<FamilyStatusResponse>('/family/status');
+export const createFamilyGroup = (name: string) =>
+    api.post<{ success: boolean; family: FamilyStatusResponse }>('/family/create', { name });
+export const updateFamilySettings = (data: { name?: string; hiddenTotalsMode?: HiddenTotalsMode }) =>
+    api.put<{ success: boolean; family: FamilyStatusResponse }>('/family/settings', data);
+export const updateFamilyRolePermissions = (data: Partial<RolePermissions>) =>
+    api.put<{ success: boolean; family: FamilyStatusResponse }>('/family/role-permissions', data);
+export const updateFamilyMember = (
+    userId: number,
+    data: { role?: 'partner' | 'member'; permissionsOverride?: Partial<RolePermissionSet> | null }
+) => api.put<{ success: boolean; family: FamilyStatusResponse }>(`/family/members/${userId}`, data);
+export const removeFamilyMember = (userId: number) =>
+    api.delete<{ success: boolean; family: FamilyStatusResponse }>(`/family/members/${userId}`);
+export const updateFamilyPersonalSharing = (data: Partial<PersonalSharingSettings>) =>
+    api.put<{ success: boolean; family: FamilyStatusResponse }>('/family/personal-sharing', data);
+export const createFamilyInvite = (role: 'partner' | 'member') =>
+    api.post<{ success: boolean; invite: FamilyInvite; family: FamilyStatusResponse }>('/family/invites', { role });
+export const revokeFamilyInvite = (inviteId: number) =>
+    api.delete<{ success: boolean; family: FamilyStatusResponse }>(`/family/invites/${inviteId}`);
+export const joinFamilyByCode = (code: string) =>
+    api.post<{ success: boolean; family: FamilyStatusResponse; entitlements: Entitlements }>('/family/join', { code });
+export const leaveFamilyGroup = () =>
+    api.post<{ success: boolean; family: FamilyStatusResponse; entitlements: Entitlements }>('/family/leave');
+export const deleteFamilyGroup = () =>
+    api.delete<{ success: boolean; family: FamilyStatusResponse; entitlements: Entitlements }>('/family/group');
 
 export interface Category {
     id: number;
@@ -292,6 +555,9 @@ export interface Category {
     fixed_amount: number | null;
     auto_day: number | null;
     require_confirm: number;
+    author_user_id?: number | null;
+    author_name?: string | null;
+    visibility?: VisibilityScope;
 }
 
 export interface IncomeSource {
@@ -302,6 +568,9 @@ export interface IncomeSource {
     fixed_amount: number | null;
     auto_day: number | null;
     require_confirm: number;
+    author_user_id?: number | null;
+    author_name?: string | null;
+    visibility?: VisibilityScope;
 }
 
 export interface Month {
@@ -316,6 +585,9 @@ export interface Income {
     source: string;
     amount: number;
     date: string;
+    author_user_id?: number | null;
+    author_name?: string | null;
+    visibility?: VisibilityScope;
 }
 
 export interface Expense {
@@ -326,6 +598,9 @@ export interface Expense {
     date: string;
     comment: string;
     category_name?: string;
+    author_user_id?: number | null;
+    author_name?: string | null;
+    visibility?: VisibilityScope;
 }
 
 export interface Budget {
@@ -340,21 +615,23 @@ export const getCategories = () => api.get<Category[]>('/categories');
 export const reorderCategories = (ids: number[]) => api.put('/categories/reorder', { ids });
 
 export const getIncomeSources = () => api.get<IncomeSource[]>('/income_sources');
-export const addIncomeSource = (data: { name: string }) => api.post<IncomeSource>('/income_sources', data);
-export const updateIncomeSource = (id: number, data: { name?: string, is_active?: number }) => api.put(`/income_sources/${id}`, data);
+export const addIncomeSource = (data: { name: string; visibility?: VisibilityScope; is_fixed?: number; fixed_amount?: number | null; auto_day?: number | null; require_confirm?: number }) =>
+    api.post<IncomeSource>('/income_sources', data);
+export const updateIncomeSource = (id: number, data: { name?: string; is_active?: number; visibility?: VisibilityScope; is_fixed?: number; fixed_amount?: number | null; auto_day?: number | null; require_confirm?: number }) =>
+    api.put(`/income_sources/${id}`, data);
 export const deleteIncomeSource = (id: number) => api.delete(`/income_sources/${id}`);
 
 export const getMonths = () => api.get<Month[]>('/months');
 export const ensureMonth = (year: number, month: number) => api.post<Month>('/months/ensure', { year, month });
 
 export const getIncomes = (monthId: number) => api.get<Income[]>(`/months/${monthId}/incomes`);
-export const addIncome = (data: Omit<Income, 'id'>) => api.post<Income>('/incomes', data);
-export const updateIncome = (id: number, data: { amount: number }) => api.put(`/incomes/${id}`, data);
+export const addIncome = (data: Omit<Income, 'id' | 'author_user_id' | 'author_name'>) => api.post<Income>('/incomes', data);
+export const updateIncome = (id: number, data: { amount: number; visibility?: VisibilityScope }) => api.put(`/incomes/${id}`, data);
 export const deleteIncome = (id: number) => api.delete(`/incomes/${id}`);
 
 export const getExpenses = (monthId: number) => api.get<Expense[]>(`/months/${monthId}/expenses`);
-export const addExpense = (data: Omit<Expense, 'id' | 'category_name'>) => api.post<Expense>('/expenses', data);
-export const updateExpense = (id: number, data: { amount: number }) => api.put(`/expenses/${id}`, data);
+export const addExpense = (data: Omit<Expense, 'id' | 'category_name' | 'author_user_id' | 'author_name'>) => api.post<Expense>('/expenses', data);
+export const updateExpense = (id: number, data: { amount: number; comment?: string; visibility?: VisibilityScope }) => api.put(`/expenses/${id}`, data);
 export const deleteExpense = (id: number) => api.delete(`/expenses/${id}`);
 
 export const getBudgets = (monthId: number) => api.get<Budget[]>(`/months/${monthId}/budgets`);
@@ -365,6 +642,9 @@ export interface SavingsGoal {
     name: string;
     target_amount: number;
     current_amount: number;
+    author_user_id?: number | null;
+    author_name?: string | null;
+    visibility?: VisibilityScope;
 }
 
 export interface SavingsTransaction {
@@ -373,11 +653,14 @@ export interface SavingsTransaction {
     amount: number;
     date: string;
     month_id: number;
+    author_user_id?: number | null;
+    author_name?: string | null;
+    visibility?: VisibilityScope;
 }
 
 export const getSavingsGoals = () => api.get<SavingsGoal[]>('/savings_goals');
-export const addSavingsGoal = (data: { name: string, target_amount: number }) => api.post<SavingsGoal>('/savings_goals', data);
-export const updateSavingsGoal = (id: number, data: { name?: string, target_amount?: number, current_amount?: number }) => api.put(`/savings_goals/${id}`, data);
+export const addSavingsGoal = (data: { name: string; target_amount: number; visibility?: VisibilityScope }) => api.post<SavingsGoal>('/savings_goals', data);
+export const updateSavingsGoal = (id: number, data: { name?: string; target_amount?: number; current_amount?: number; visibility?: VisibilityScope }) => api.put(`/savings_goals/${id}`, data);
 export const deleteSavingsGoal = (id: number) => api.delete(`/savings_goals/${id}`);
 export const addSavingsTransaction = (data: { goal_id: number, amount: number, date: string, month_id?: number }) => api.post('/savings_transactions', data);
 export const getSavingsTransactions = (goalId: number) => api.get<SavingsTransaction[]>(`/savings_transactions/${goalId}`);
@@ -425,12 +708,18 @@ export interface PlannedMutationResponse {
 export interface MonthSummary {
     income: number;
     expenses: number;
+    visibleExpenses?: number;
     savings: number;
     balance: number;
     plannedExpenses: number;
     plannedIncomes: number;
     forecastExpenses: number;
     forecastBalance: number;
+    hiddenTotalsMode?: HiddenTotalsMode;
+    hiddenExpensesTotal?: number;
+    hiddenIncomesTotal?: number;
+    maskedExpenses?: MaskedSummaryRow[];
+    maskedIncomes?: MaskedSummaryRow[];
 }
 
 export const getPlannedRecords = (monthId: number) => api.get<PlannedResponse>(`/months/${monthId}/planned`);
@@ -441,7 +730,24 @@ export const resetPlannedOverride = (monthId: number, templateType: PlannedTempl
 export const confirmPlanned = (monthId: number, templateType: PlannedTemplateType, templateId: number, data?: { amount?: number, date?: string }) =>
     api.post<Expense | Income>(`/months/${monthId}/planned/${templateType}/${templateId}/confirm`, data ?? {});
 
-export const getAnalyticsTrend = () => api.get<{ month: string, income: number, expense: number, savings: number }[]>('/analytics/trend');
+export const getAnalyticsTrend = (months: number = 6, year?: number, month?: number) => {
+    const query = new URLSearchParams({ months: String(months) });
+    if (year !== undefined && month !== undefined) {
+        query.set('year', String(year));
+        query.set('month', String(month));
+    }
+    return api.get<{ month: string; year?: number; monthNumber?: number; income: number; expense: number; savings: number; balance?: number }[]>(
+        `/analytics/trend?${query.toString()}`
+    );
+};
+export const getAnalyticsInsights = (year: number, month: number) =>
+    api.get<AnalyticsInsightsResponse>(`/analytics/insights?year=${year}&month=${month}`);
+export const exportFinancialReport = (params: {
+    format: 'xlsx' | 'csv';
+    period: 'month' | 'quarter' | 'year' | 'all';
+    year: number;
+    month: number;
+}) => api.get<Blob>('/export/report', { params, responseType: 'blob' });
 export const getMonthSummary = (monthId: number) => api.get<MonthSummary>(`/months/${monthId}/summary`);
 export const getCumulativeBalance = (year: number, month: number) => api.get<{ cumulativeBalance: number }>(`/analytics/cumulative-balance?year=${year}&month=${month}`);
 

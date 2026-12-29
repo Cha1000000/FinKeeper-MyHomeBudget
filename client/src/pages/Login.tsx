@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { getSocialProviders } from '../api';
 import { clearAuthNotice, getAuthNotice, setRememberSession, shouldRememberSession } from '../auth/tokenStorage';
@@ -29,6 +29,7 @@ const Login: React.FC = () => {
   const [yandexAvailable, setYandexAvailable] = useState(false);
   const { login, register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const trimmedUsername = username.trim();
   const passwordIsTooShort = !isLogin && password.length > 0 && password.length < 6;
   const canSubmit = trimmedUsername.length > 0 && password.length > 0 && !passwordIsTooShort && !isSubmitting;
@@ -117,7 +118,23 @@ const Login: React.FC = () => {
       } else {
         await register({ username: trimmedUsername, password });
       }
-      navigate('/');
+      let nextPath = '/';
+      try {
+        const stored = sessionStorage.getItem('post_login_redirect');
+        if (stored && stored.startsWith('/') && !stored.startsWith('//')) {
+          nextPath = stored;
+        }
+        sessionStorage.removeItem('post_login_redirect');
+      } catch {
+        // ignore storage errors
+      }
+      if (nextPath === '/') {
+        const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
+        if (from?.pathname && from.pathname.startsWith('/') && !from.pathname.startsWith('//')) {
+          nextPath = `${from.pathname}${from.search || ''}`;
+        }
+      }
+      navigate(nextPath, { replace: true });
     } catch (error: unknown) {
       setError(getErrorMessage(error));
     } finally {
@@ -311,7 +328,7 @@ const Login: React.FC = () => {
           </div>
         </form>
 
-        <div className="text-center mt-4">
+        <div className="text-center mt-4 space-y-3">
             <p className="text-sm text-gray-500 dark:text-[var(--color-text-muted)] transition-colors">
                 {isLogin ? 'Еще нет аккаунта?' : 'Уже есть аккаунт?'}
                 <button 
@@ -328,6 +345,15 @@ const Login: React.FC = () => {
                     {isLogin ? 'Создать' : 'Войти'}
                 </button>
             </p>
+            <div className="pt-2 border-t border-gray-100 dark:border-[var(--color-border-default)] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-gray-400 dark:text-[var(--color-text-muted)]">
+                <a href="https://finkeeper24.ru" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--color-primary)] transition-colors">
+                    О сервисе
+                </a>
+                <span aria-hidden="true">·</span>
+                <a href="https://finkeeper24.ru/downloads.html" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--color-primary)] transition-colors">
+                    Приложения для ПК и Android
+                </a>
+            </div>
         </div>
       </div>
     </div>

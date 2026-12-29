@@ -69,9 +69,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
+import ru.homebudget.finkeeper.data.model.MaskedSummaryRow
 import ru.homebudget.finkeeper.ui.Strings
 import ru.homebudget.finkeeper.ui.components.AmountInputWithExpression
 import ru.homebudget.finkeeper.ui.components.AppButton
+import ru.homebudget.finkeeper.ui.components.AuthorBadgePill
 import ru.homebudget.finkeeper.ui.components.DesktopAddButton
 import ru.homebudget.finkeeper.ui.components.FloatingAddButton
 import ru.homebudget.finkeeper.ui.components.AppTextField
@@ -85,6 +88,7 @@ import ru.homebudget.finkeeper.ui.components.IconEditPen
 import ru.homebudget.finkeeper.ui.components.IconExpandChevron
 import ru.homebudget.finkeeper.ui.components.IconInfoGlass
 import ru.homebudget.finkeeper.ui.components.IconLimitsGaugeGlass
+import ru.homebudget.finkeeper.ui.components.IconPrivacyEyeGlass
 import ru.homebudget.finkeeper.ui.components.IconScheduleGlass
 import ru.homebudget.finkeeper.ui.components.IconTrash
 import ru.homebudget.finkeeper.ui.components.LoadingScreen
@@ -94,6 +98,8 @@ import ru.homebudget.finkeeper.ui.components.PlannedSectionCard
 import ru.homebudget.finkeeper.ui.components.ScreenHeader
 import ru.homebudget.finkeeper.ui.components.ScreenErrorBanner
 import ru.homebudget.finkeeper.ui.components.ServerUnreachableBanner
+import ru.homebudget.finkeeper.ui.components.VisibilityBadgePill
+import ru.homebudget.finkeeper.ui.components.VisibilityPickerRow
 import ru.homebudget.finkeeper.ui.viewmodel.PlannedUiItem
 import ru.homebudget.finkeeper.ui.components.SummaryCard
 import ru.homebudget.finkeeper.ui.theme.AppTheme
@@ -107,16 +113,18 @@ import ru.homebudget.finkeeper.util.monthName
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun MonthViewScreen(
     state: MonthViewState,
+    family: FamilyStatusResponse = FamilyStatusResponse.SOLO_DEFAULT,
+    currentUserId: Int = 0,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onSetActiveTab: (Int) -> Unit,
-    onAddIncome: (String, Double) -> Unit,
-    onAddIncomeWithSourceCheck: (String, Double) -> Unit,
-    onAddExpense: (Int, Double, String?) -> Unit,
+    onAddIncome: (String, Double, String) -> Unit,
+    onAddIncomeWithSourceCheck: (String, Double, String) -> Unit,
+    onAddExpense: (Int, Double, String?, String) -> Unit,
     onUpdateIncome: (Int, Double, String?) -> Unit,
     onUpdateExpense: (Int, Double, String?) -> Unit,
     onDeleteIncome: (Int) -> Unit,
@@ -142,10 +150,49 @@ fun MonthViewScreen(
     var editingEntry by remember { mutableStateOf<EditingEntry?>(null) }
     var confirmPlannedItem by remember { mutableStateOf<PlannedUiItem?>(null) }
     var overridePlannedItem by remember { mutableStateOf<PlannedUiItem?>(null) }
+    // Семейный фильтр: "all" | "family" | "personal" | "member:<userId>"
+    var familyFilter by remember { mutableStateOf("all") }
+    LaunchedEffect(family.inFamily) {
+        if (!family.inFamily) familyFilter = "all"
+    }
+
+    val canManageBudgets = !family.inFamily || family.isOwner || family.permissions.canManageCategoriesAndBudgets
+
+    fun matchesFamilyFilter(visibility: String?, authorUserId: Int?): Boolean {
+        if (!family.inFamily || familyFilter == "all") return true
+        val vis = visibility ?: "family"
+        return when {
+            familyFilter == "family" -> vis == "family"
+            familyFilter == "personal" -> (vis == "personal" || vis == "private") && (authorUserId == null || authorUserId == currentUserId)
+            familyFilter.startsWith("member:") -> {
+                val targetId = familyFilter.removePrefix("member:").toIntOrNull()
+                targetId != null && authorUserId == targetId
+            }
+            else -> true
+        }
+    }
 
     var localGroupedExpenses by remember { mutableStateOf(state.groupedExpenses) }
-    LaunchedEffect(state.groupedExpenses) {
-        localGroupedExpenses = state.groupedExpenses
+    LaunchedEffect(state.groupedExpenses, familyFilter, family.inFamily) {
+        localGroupedExpenses = if (!family.inFamily || familyFilter == "all") {
+            state.groupedExpenses
+        } else {
+            state.groupedExpenses.mapNotNull { g ->
+                val filteredItems = g.items.filter { matchesFamilyFilter(it.visibility, it.authorUserId) }
+                if (filteredItems.isEmpty()) null
+                else {
+                    val t = filteredItems.sumOf { it.amount }
+                    g.copy(items = filteredItems, total = t, isOverLimit = g.limit > 0 && t > g.limit)
+                }
+            }
+        }
+    }
+    val filteredIncomes = remember(state.incomesWithSources, familyFilter, family.inFamily) {
+        if (!family.inFamily || familyFilter == "all") {
+            state.incomesWithSources
+        } else {
+            state.incomesWithSources.filter { matchesFamilyFilter(it.visibility, it.authorUserId) }
+        }
     }
 
     LaunchedEffect(Unit) { onRefresh() }
@@ -273,7 +320,9 @@ fun MonthViewScreen(
                                 accentColor = semantic.warningColor,
                             )
                         }
-                        LimitsChipButton(onClick = { showBudgetDialog = true })
+                        if (canManageBudgets) {
+                            LimitsChipButton(onClick = { showBudgetDialog = true })
+                        }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     ProgressBar(
@@ -313,6 +362,40 @@ fun MonthViewScreen(
             }
             Tab(selected = state.activeTab == 1, onClick = { onSetActiveTab(1) }) {
                 Text(Strings.INCOMES_TAB, modifier = Modifier.padding(12.dp))
+            }
+        }
+
+        if (family.inFamily) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SelectableChoiceChip(
+                    label = Strings.FAMILY_FILTER_ALL,
+                    selected = familyFilter == "all",
+                    onClick = { familyFilter = "all" },
+                )
+                SelectableChoiceChip(
+                    label = Strings.FAMILY_FILTER_SHARED,
+                    selected = familyFilter == "family",
+                    onClick = { familyFilter = "family" },
+                )
+                SelectableChoiceChip(
+                    label = Strings.FAMILY_FILTER_PERSONAL,
+                    selected = familyFilter == "personal",
+                    onClick = { familyFilter = "personal" },
+                )
+                family.members.forEach { member ->
+                    val key = "member:${member.userId}"
+                    SelectableChoiceChip(
+                        label = member.username,
+                        selected = familyFilter == key,
+                        onClick = { familyFilter = key },
+                    )
+                }
             }
         }
         }
@@ -356,7 +439,9 @@ fun MonthViewScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (state.totalLimit <= 0) {
-                                    LimitsChipButton(onClick = { showBudgetDialog = true })
+                                    if (canManageBudgets) {
+                            LimitsChipButton(onClick = { showBudgetDialog = true })
+                        }
                                 }
                                 if (!useFloatingAddButton) {
                                     DesktopAddButton(onClick = { showAddDialog = true })
@@ -381,7 +466,7 @@ fun MonthViewScreen(
                         }
                     }
 
-                    if (localGroupedExpenses.isEmpty()) {
+                    if (localGroupedExpenses.isEmpty() && state.maskedExpenses.isEmpty()) {
                         item { EmptyState(Strings.NO_EXPENSES_THIS_MONTH) }
                     } else {
                         itemsIndexed(localGroupedExpenses, key = { _, group -> group.categoryId }) { _, group ->
@@ -389,6 +474,8 @@ fun MonthViewScreen(
                                 val elevation = if (isDragging) 8.dp else 0.dp
                                 ExpenseGroupCard(
                                     group = group,
+                                    family = family,
+                                    currentUserId = currentUserId,
                                     onDeleteExpense = { deleteExpenseId = it },
                                     onEditExpense = { id, amount, comment -> editingEntry = EditingEntry(id, amount, comment, isIncome = false) },
                                     onAddExpenseInCategory = { showAddExpenseForCategory = group.categoryId },
@@ -404,6 +491,11 @@ fun MonthViewScreen(
                                         ),
                                     elevation = elevation,
                                 )
+                            }
+                        }
+                        if (familyFilter == "all" && state.maskedExpenses.isNotEmpty()) {
+                            items(state.maskedExpenses, key = { "masked-exp-${it.authorUserId}" }) { masked ->
+                                MaskedSummaryCard(masked = masked, isIncome = false)
                             }
                         }
                     }
@@ -450,23 +542,33 @@ fun MonthViewScreen(
                         }
                     }
 
-                    if (state.incomesWithSources.isEmpty()) {
+                    if (filteredIncomes.isEmpty() && state.maskedIncomes.isEmpty()) {
                         item { EmptyState(Strings.NO_INCOMES_THIS_MONTH) }
                     } else {
-                        items(state.incomesWithSources, key = { it.id }) { income ->
+                        items(filteredIncomes, key = { it.id }) { income ->
                             val isAutoApplied = income.id in state.autoAppliedIncomeIds
                             val showAutoInfo = { autoAppliedInfo = Strings.AUTO_APPLIED_TEXT_INCOME.replace("%s", income.sourceName) }
+                            val canMutate = family.canMutateEntity(income.visibility, income.authorUserId, currentUserId)
                             IncomeItemCard(
                                 source = income.sourceName,
                                 amount = formatCurrency(income.amount),
                                 date = formatDate(income.date),
                                 isAutoApplied = isAutoApplied,
+                                inFamily = family.inFamily,
+                                visibility = income.visibility,
+                                authorName = income.authorName,
+                                canMutate = canMutate,
                                 onEdit = {
                                     if (isAutoApplied) showAutoInfo()
                                     else editingEntry = EditingEntry(income.id, income.amount, null, isIncome = true)
                                 },
                                 onDelete = { if (isAutoApplied) showAutoInfo() else deleteIncomeId = income.id },
                             )
+                        }
+                        if (familyFilter == "all" && state.maskedIncomes.isNotEmpty()) {
+                            items(state.maskedIncomes, key = { "masked-inc-${it.authorUserId}" }) { masked ->
+                                MaskedSummaryCard(masked = masked, isIncome = true)
+                            }
                         }
                     }
                 }
@@ -489,13 +591,14 @@ fun MonthViewScreen(
             isExpense = state.activeTab == 0,
             categories = state.categories.filter { it.isActive == 1 },
             incomeSources = state.incomeSources.filter { it.isActive == 1 },
+            family = family,
             onDismiss = { showAddDialog = false },
-            onAddExpense = { catId, amount, comment ->
-                onAddExpense(catId, amount, comment)
+            onAddExpense = { catId, amount, comment, visibility ->
+                onAddExpense(catId, amount, comment, visibility)
                 showAddDialog = false
             },
-            onAddIncome = { source, amount ->
-                onAddIncomeWithSourceCheck(source, amount)
+            onAddIncome = { source, amount, visibility ->
+                onAddIncomeWithSourceCheck(source, amount, visibility)
                 showAddDialog = false
             },
             onAddIncomeSource = onAddIncomeSource,
@@ -504,12 +607,19 @@ fun MonthViewScreen(
 
     // Add expense for specific category dialog
     showAddExpenseForCategory?.let { categoryId ->
-        val catName = state.categories.find { it.id == categoryId }?.name ?: ""
+        val cat = state.categories.find { it.id == categoryId }
+        val catName = cat?.name ?: ""
+        val allowFamilyForCat = !family.inFamily || (
+            (family.isOwner || family.permissions.canAddExpenses) && (cat == null || cat.visibility == "family")
+        )
         AddExpenseForCategoryDialog(
             categoryName = catName,
+            inFamily = family.inFamily,
+            allowFamily = allowFamilyForCat,
+            defaultVisibility = if (cat?.visibility == "personal" || cat?.visibility == "private") cat.visibility else if (allowFamilyForCat) "family" else "personal",
             onDismiss = { showAddExpenseForCategory = null },
-            onAdd = { amount, comment ->
-                onAddExpense(categoryId, amount, comment)
+            onAdd = { amount, comment, visibility ->
+                onAddExpense(categoryId, amount, comment, visibility)
                 showAddExpenseForCategory = null
             },
         )
@@ -626,6 +736,8 @@ fun MonthViewScreen(
 @Composable
 private fun ExpenseGroupCard(
     group: GroupedExpense,
+    family: FamilyStatusResponse = FamilyStatusResponse.SOLO_DEFAULT,
+    currentUserId: Int = 0,
     onDeleteExpense: (Int) -> Unit,
     onEditExpense: (Int, Double, String?) -> Unit,
     onAddExpenseInCategory: () -> Unit,
@@ -733,6 +845,7 @@ private fun ExpenseGroupCard(
 
                 group.items.forEach { expense ->
                     val isAutoApplied = expense.id in autoAppliedIds
+                    val canMutate = family.canMutateEntity(expense.visibility, expense.authorUserId, currentUserId)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -740,12 +853,19 @@ private fun ExpenseGroupCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = formatCurrency(expense.amount),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = formatCurrency(expense.amount),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                VisibilityBadgePill(visibility = expense.visibility, inFamily = family.inFamily)
+                                AuthorBadgePill(authorName = expense.authorName, inFamily = family.inFamily)
+                            }
                             if (!expense.comment.isNullOrBlank()) {
                                 Text(
                                     text = expense.comment,
@@ -772,16 +892,18 @@ private fun ExpenseGroupCard(
                                 }
                             }
                         }
-                        // У записи, отмеченной автоматически, строки в БД ещё нет — вместо правки пояснение
-                        RowActionIconButton(onClick = {
-                            if (isAutoApplied) onAutoAppliedClick() else onEditExpense(expense.id, expense.amount, expense.comment)
-                        }) {
-                            IconEditPen(color = MaterialTheme.colorScheme.primary, size = 18.dp)
-                        }
-                        RowActionIconButton(onClick = {
-                            if (isAutoApplied) onAutoAppliedClick() else onDeleteExpense(expense.id)
-                        }) {
-                            IconTrash(color = MaterialTheme.colorScheme.error, size = 18.dp)
+                        if (canMutate) {
+                            // У записи, отмеченной автоматически, строки в БД ещё нет — вместо правки пояснение
+                            RowActionIconButton(onClick = {
+                                if (isAutoApplied) onAutoAppliedClick() else onEditExpense(expense.id, expense.amount, expense.comment)
+                            }) {
+                                IconEditPen(color = MaterialTheme.colorScheme.primary, size = 18.dp)
+                            }
+                            RowActionIconButton(onClick = {
+                                if (isAutoApplied) onAutoAppliedClick() else onDeleteExpense(expense.id)
+                            }) {
+                                IconTrash(color = MaterialTheme.colorScheme.error, size = 18.dp)
+                            }
                         }
                     }
                     if (expense != group.items.last()) {
@@ -842,6 +964,10 @@ private fun IncomeItemCard(
     amount: String,
     date: String,
     isAutoApplied: Boolean,
+    inFamily: Boolean = false,
+    visibility: String = "family",
+    authorName: String? = null,
+    canMutate: Boolean = true,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -858,12 +984,19 @@ private fun IncomeItemCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = source,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = source,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    VisibilityBadgePill(visibility = visibility, inFamily = inFamily)
+                    AuthorBadgePill(authorName = authorName, inFamily = inFamily)
+                }
                 Text(
                     text = date,
                     style = MaterialTheme.typography.labelSmall,
@@ -888,14 +1021,65 @@ private fun IncomeItemCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = AppTheme.semanticColors.incomeColor,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                RowActionIconButton(onClick = onEdit) {
-                    IconEditPen(color = MaterialTheme.colorScheme.primary, size = 18.dp)
-                }
-                RowActionIconButton(onClick = onDelete) {
-                    IconTrash(color = MaterialTheme.colorScheme.error, size = 18.dp)
+            if (canMutate) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    RowActionIconButton(onClick = onEdit) {
+                        IconEditPen(color = MaterialTheme.colorScheme.primary, size = 18.dp)
+                    }
+                    RowActionIconButton(onClick = onDelete) {
+                        IconTrash(color = MaterialTheme.colorScheme.error, size = 18.dp)
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MaskedSummaryCard(
+    masked: MaskedSummaryRow,
+    isIncome: Boolean,
+) {
+    val accent = if (isIncome) AppTheme.semanticColors.incomeColor else AppTheme.semanticColors.expenseColor
+    GlassyCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        baseColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        highlightColor = Color(0xFF6366F1).copy(alpha = 0.2f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconPrivacyEyeGlass(size = 16.dp)
+                Column {
+                    Text(
+                        text = Strings.FAMILY_MASKED_ROW_FORMAT.replace("%1\$s", masked.authorName),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "${masked.count} опер.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(
+                text = formatCurrency(masked.total),
+                style = MaterialTheme.typography.titleSmall,
+                color = accent,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
@@ -906,9 +1090,10 @@ private fun AddEntryDialog(
     isExpense: Boolean,
     categories: List<ru.homebudget.finkeeper.data.model.Category>,
     incomeSources: List<ru.homebudget.finkeeper.data.model.IncomeSource>,
+    family: FamilyStatusResponse = FamilyStatusResponse.SOLO_DEFAULT,
     onDismiss: () -> Unit,
-    onAddExpense: (Int, Double, String?) -> Unit,
-    onAddIncome: (String, Double) -> Unit,
+    onAddExpense: (Int, Double, String?, String) -> Unit,
+    onAddIncome: (String, Double, String) -> Unit,
     onAddIncomeSource: (String) -> Unit,
 ) {
     var amount by remember { mutableStateOf("") }
@@ -918,16 +1103,39 @@ private fun AddEntryDialog(
     var customSource by remember { mutableStateOf("") }
     var useCustomSource by remember { mutableStateOf(false) }
 
+    val roleAllowsFamily = !family.inFamily || family.isOwner ||
+        if (isExpense) family.permissions.canAddExpenses else family.permissions.canAddIncomes
+    val selectedCategory = categories.find { it.id == selectedCategoryId }
+    val selectedSourceObj = if (useCustomSource) null else incomeSources.find { it.name == selectedSource }
+    val templateVis = if (isExpense) selectedCategory?.visibility else selectedSourceObj?.visibility
+    val allowFamily = roleAllowsFamily && (templateVis == null || templateVis == "family")
+    var visibility by remember(isExpense, allowFamily) {
+        mutableStateOf(
+            when {
+                templateVis == "personal" || templateVis == "private" -> templateVis
+                allowFamily -> "family"
+                else -> "personal"
+            }
+        )
+    }
+    LaunchedEffect(selectedCategoryId, selectedSource, useCustomSource, allowFamily) {
+        if (templateVis == "personal" || templateVis == "private") {
+            visibility = templateVis
+        } else if (!allowFamily && visibility == "family") {
+            visibility = "personal"
+        }
+    }
+
     // Сумма может быть арифметическим выражением (=523+1275+104). null — выражение невалидно.
     val parsedAmount: Double? = evalAmount(amount)
     val submit: () -> Unit = submit@{
         val amountVal = parsedAmount ?: return@submit
         if (amountVal <= 0) return@submit
         if (isExpense) {
-            onAddExpense(selectedCategoryId, amountVal, comment.ifBlank { null })
+            onAddExpense(selectedCategoryId, amountVal, comment.ifBlank { null }, visibility)
         } else {
             val src = if (useCustomSource) customSource else selectedSource
-            if (src.isNotBlank()) onAddIncome(src, amountVal)
+            if (src.isNotBlank()) onAddIncome(src, amountVal, visibility)
         }
     }
 
@@ -947,6 +1155,13 @@ private fun AddEntryDialog(
                     parsed = parsedAmount,
                     onSubmit = submit,
                     autoFocus = true,
+                )
+
+                VisibilityPickerRow(
+                    value = visibility,
+                    onChange = { visibility = it },
+                    inFamily = family.inFamily,
+                    allowFamily = allowFamily,
                 )
 
                 if (isExpense) {
@@ -1277,17 +1492,21 @@ private fun BudgetDialog(
 @Composable
 private fun AddExpenseForCategoryDialog(
     categoryName: String,
+    inFamily: Boolean = false,
+    allowFamily: Boolean = true,
+    defaultVisibility: String = "family",
     onDismiss: () -> Unit,
-    onAdd: (Double, String?) -> Unit,
+    onAdd: (Double, String?, String) -> Unit,
 ) {
     var amount by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
+    var visibility by remember(defaultVisibility) { mutableStateOf(defaultVisibility) }
 
     val parsedAmount: Double? = evalAmount(amount)
     val submit: () -> Unit = submit@{
         val amountVal = parsedAmount ?: return@submit
         if (amountVal <= 0) return@submit
-        onAdd(amountVal, comment.ifBlank { null })
+        onAdd(amountVal, comment.ifBlank { null }, visibility)
     }
 
     AlertDialog(
@@ -1304,6 +1523,12 @@ private fun AddExpenseForCategoryDialog(
                     parsed = parsedAmount,
                     onSubmit = submit,
                     autoFocus = true,
+                )
+                VisibilityPickerRow(
+                    value = visibility,
+                    onChange = { visibility = it },
+                    inFamily = inFamily,
+                    allowFamily = allowFamily,
                 )
                 AppTextField(
                     value = comment,

@@ -1,0 +1,34 @@
+# FinKeeper24: Моя домашняя бухгалтерия
+
+FinKeeper24 is a cross-platform personal and family finance tracker (Russian UI, RUB currency) designed as a fast alternative to Excel spreadsheets without requiring bank card linking or SMS access.
+
+## Key Links
+- Landing page: https://finkeeper24.ru/
+- Web application: https://app.finkeeper24.ru/
+- Desktop downloads (Windows, macOS, Linux DEB/RPM/AUR): https://finkeeper24.ru/downloads.html
+- Android (RuStore): https://www.rustore.ru/catalog/app/ru.homebudget.finkeeper
+- Arch Linux / CachyOS AUR package: https://aur.archlinux.org/packages/finkeeper24-bin
+- Public Offer (Семейный PRO): https://finkeeper24.ru/offer.html
+
+## Pricing
+- Free forever: full personal expense/income tracking, category limits, savings goals, offline SQLite, sync, up to 5 backups, no ads.
+- Семейный PRO (14-day free trial without a card; one-time prepaid periods with no auto-renewals): 199 RUB / 1 month, 588 RUB / 3 months, 999 RUB / 6 months, 1 989 RUB / 1 year. Includes family access for up to 5 members with flexible roles and personal privacy, Excel/CSV export, 12+ month analytics, up to 30 pinned/JSON backups, and unlimited active devices.
+
+## Guides & Scenarios
+- Excel alternative guide: https://finkeeper24.ru/zamena-excel.html
+- Linux desktop installation guide (DEB, RPM, AUR): https://finkeeper24.ru/linux-budget.html
+- Family & private budgeting without bank card linking: https://finkeeper24.ru/semejnyj-byudzhet.html
+
+## Core Capabilities (Free Forever)
+- Fast income and expense tracking with built-in math calculator in amount inputs
+- Monthly category budget limits and remaining balance tracking
+- Savings goals (копилки) that automatically deduct deposits from available monthly balance
+- Pie charts and monthly financial dynamics
+- Offline-first local SQLite database on Android and Desktop with automatic sync over HTTPS / WebSocket
+- Up to 5 automatic server backups and manual restore
+- Zero ads and no bank account credentials required
+
+## Platforms (v2.3.0)
+- Web: React SPA at https://app.finkeeper24.ru/
+- Android: Kotlin Multiplatform + Compose app via RuStore
+- Desktop: Native installers for Windows (.msi), macOS (.dmg, .pkg), Linux (.deb, .rpm, AUR `finkeeper24-bin`) with bundled JRE 17

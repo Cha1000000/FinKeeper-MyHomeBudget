@@ -62,14 +62,17 @@ function backfillTimestampColumns(tableName) {
  *  - unique: true — у целевой таблицы есть UNIQUE по (…, column, …); перепривязка делается через
  *    UPDATE OR IGNORE, конфликтные строки (дубликаты записи оставляемой категории) затем удаляются.
  */
-function dedupeUserScopedTable(tableName, references) {
+function dedupeUserScopedTable(tableName, references, extraWhere = '') {
     if (!hasTable(tableName)) {
         return;
     }
 
+    const whereClause = extraWhere ? `WHERE ${extraWhere}` : '';
+    const andWhereClause = extraWhere ? `AND ${extraWhere}` : '';
     const groups = db.prepare(
         `SELECT user_id, name, MIN(id) AS keepId, COUNT(*) AS cnt
          FROM ${tableName}
+         ${whereClause}
          GROUP BY user_id, name
          HAVING cnt > 1`
     ).all();
@@ -81,7 +84,7 @@ function dedupeUserScopedTable(tableName, references) {
     const dedupe = db.transaction(() => {
         for (const group of groups) {
             const dupIds = db.prepare(
-                `SELECT id FROM ${tableName} WHERE user_id = ? AND name = ? AND id <> ?`
+                `SELECT id FROM ${tableName} WHERE user_id = ? AND name = ? AND id <> ? ${andWhereClause}`
             ).all(group.user_id, group.name, group.keepId).map(row => row.id);
             if (dupIds.length === 0) {
                 continue;
@@ -215,13 +218,145 @@ function ensureSchemaUpToDate() {
             consumed_at TEXT,
             FOREIGN KEY (user_id) REFERENCES users(id)
         );
+
+        CREATE TABLE IF NOT EXISTS subscriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL UNIQUE,
+            plan TEXT NOT NULL DEFAULT 'free',
+            status TEXT NOT NULL DEFAULT 'active',
+            source TEXT NOT NULL DEFAULT 'system',
+            trial_used INTEGER NOT NULL DEFAULT 0,
+            started_at TEXT,
+            expires_at TEXT,
+            family_group_id INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS billing_transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            provider TEXT NOT NULL,
+            external_payment_id TEXT UNIQUE,
+            plan_period TEXT NOT NULL,
+            amount_rub REAL NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            raw_payload TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS promo_codes (
+            code TEXT PRIMARY KEY,
+            duration_days INTEGER NOT NULL DEFAULT 0,
+            max_uses INTEGER,
+            used_count INTEGER NOT NULL DEFAULT 0,
+            expires_at TEXT,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            plan TEXT NOT NULL DEFAULT 'pro',
+            is_lifetime INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS promo_code_redemptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            code TEXT NOT NULL,
+            redeemed_at TEXT NOT NULL,
+            UNIQUE(user_id, code),
+            FOREIGN KEY (user_id) REFERENCES users(id),
+            FOREIGN KEY (code) REFERENCES promo_codes(code)
+        );
+
+        CREATE TABLE IF NOT EXISTS family_groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL DEFAULT 'Семейный бюджет',
+            owner_user_id INTEGER NOT NULL UNIQUE,
+            role_permissions_json TEXT,
+            hidden_totals_mode TEXT NOT NULL DEFAULT 'exclude',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (owner_user_id) REFERENCES users(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS family_members (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            family_group_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL UNIQUE,
+            role TEXT NOT NULL DEFAULT 'member',
+            permissions_override_json TEXT,
+            personal_sharing_json TEXT,
+            joined_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (family_group_id) REFERENCES family_groups(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS family_invites (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            family_group_id INTEGER NOT NULL,
+            code TEXT NOT NULL UNIQUE,
+            role TEXT NOT NULL DEFAULT 'partner',
+            created_by_user_id INTEGER NOT NULL,
+            expires_at TEXT NOT NULL,
+            used_by_user_id INTEGER,
+            used_at TEXT,
+            revoked_at TEXT,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (family_group_id) REFERENCES family_groups(id) ON DELETE CASCADE,
+            FOREIGN KEY (created_by_user_id) REFERENCES users(id),
+            FOREIGN KEY (used_by_user_id) REFERENCES users(id)
+        );
     `);
 
     addColumnIfMissing('users', 'email', 'TEXT');
     addColumnIfMissing('users', 'email_confirmed_at', 'TEXT');
     addColumnIfMissing('users', 'auth_password_enabled', 'INTEGER NOT NULL DEFAULT 1');
     addColumnIfMissing('auth_refresh_sessions', 'is_persistent', 'INTEGER NOT NULL DEFAULT 0');
+    addColumnIfMissing('auth_refresh_sessions', 'platform', 'TEXT');
+    addColumnIfMissing('auth_refresh_sessions', 'device_name', 'TEXT');
+    addColumnIfMissing('auth_refresh_sessions', 'user_agent', 'TEXT');
+    addColumnIfMissing('auth_refresh_sessions', 'ip', 'TEXT');
     addColumnIfMissing('auth_social_login_attempts', 'exchange_code', 'TEXT');
+    addColumnIfMissing('user_backups', 'is_pinned', 'INTEGER NOT NULL DEFAULT 0');
+    addColumnIfMissing('promo_codes', 'plan', "TEXT NOT NULL DEFAULT 'pro'");
+    addColumnIfMissing('promo_codes', 'is_lifetime', 'INTEGER NOT NULL DEFAULT 0');
+
+    // Семейный доступ: авторство и уровень видимости ('family' | 'personal' | 'private')
+    addColumnIfMissing('categories', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('categories', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('income_sources', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('income_sources', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('expenses', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('expenses', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('incomes', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('incomes', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('savings_goals', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('savings_goals', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+    addColumnIfMissing('savings_transactions', 'author_user_id', 'INTEGER');
+    addColumnIfMissing('savings_transactions', 'visibility', "TEXT NOT NULL DEFAULT 'family'");
+
+    // Backfill author_user_id для существующих записей
+    if (hasTable('categories') && hasColumn('categories', 'author_user_id')) {
+        db.exec('UPDATE categories SET author_user_id = user_id WHERE author_user_id IS NULL');
+    }
+    if (hasTable('income_sources') && hasColumn('income_sources', 'author_user_id')) {
+        db.exec('UPDATE income_sources SET author_user_id = user_id WHERE author_user_id IS NULL');
+    }
+    if (hasTable('savings_goals') && hasColumn('savings_goals', 'author_user_id')) {
+        db.exec('UPDATE savings_goals SET author_user_id = user_id WHERE author_user_id IS NULL');
+    }
+    if (hasTable('expenses') && hasTable('months') && hasColumn('expenses', 'author_user_id')) {
+        db.exec('UPDATE expenses SET author_user_id = (SELECT user_id FROM months WHERE months.id = expenses.month_id) WHERE author_user_id IS NULL');
+    }
+    if (hasTable('incomes') && hasTable('months') && hasColumn('incomes', 'author_user_id')) {
+        db.exec('UPDATE incomes SET author_user_id = (SELECT user_id FROM months WHERE months.id = incomes.month_id) WHERE author_user_id IS NULL');
+    }
+    if (hasTable('savings_transactions') && hasTable('savings_goals') && hasColumn('savings_transactions', 'author_user_id')) {
+        db.exec('UPDATE savings_transactions SET author_user_id = (SELECT user_id FROM savings_goals WHERE savings_goals.id = savings_transactions.goal_id) WHERE author_user_id IS NULL');
+    }
 
     // Колонка используется кодом (summary, корректировки копилки), но в db_setup.js
     // её нет — без этой миграции свежая установка падает на первом же запросе к ней
@@ -301,7 +436,72 @@ function ensureSchemaUpToDate() {
 
         CREATE INDEX IF NOT EXISTS idx_auth_social_login_attempts_status
         ON auth_social_login_attempts(status);
+
+        CREATE INDEX IF NOT EXISTS idx_subscriptions_user_id
+        ON subscriptions(user_id);
+
+        CREATE INDEX IF NOT EXISTS idx_billing_transactions_user_id
+        ON billing_transactions(user_id);
+
+        CREATE INDEX IF NOT EXISTS idx_auth_refresh_sessions_user_id
+        ON auth_refresh_sessions(user_id);
+
+        CREATE INDEX IF NOT EXISTS idx_family_members_group_id
+        ON family_members(family_group_id);
+
+        CREATE INDEX IF NOT EXISTS idx_family_members_user_id
+        ON family_members(user_id);
+
+        CREATE INDEX IF NOT EXISTS idx_family_invites_group_id
+        ON family_invites(family_group_id);
+
+        CREATE INDEX IF NOT EXISTS idx_family_invites_code
+        ON family_invites(code);
     `);
+
+    // Выдаём автору (подтверждённый email владельца) вечный Семейный PRO при старте сервера
+    const ownerEmailsRaw = process.env.OWNER_PRO_EMAILS?.trim() || 'racerkafa@yandex.ru';
+    const ownerEmails = ownerEmailsRaw.split(',').map(item => item.trim().toLowerCase()).filter(Boolean);
+    if (ownerEmails.length > 0 && hasTable('users') && hasTable('subscriptions')) {
+        const nowStr = nowIso();
+        const ownerUsers = db.prepare(`
+            SELECT DISTINCT u.id
+            FROM users u
+            LEFT JOIN auth_identities ai ON ai.user_id = u.id
+            WHERE (u.email IS NOT NULL AND u.email_confirmed_at IS NOT NULL AND LOWER(TRIM(u.email)) IN (${ownerEmails.map(() => '?').join(',')}))
+               OR (ai.provider_email IS NOT NULL AND ai.provider_email_verified = 1 AND LOWER(TRIM(ai.provider_email)) IN (${ownerEmails.map(() => '?').join(',')}))
+        `).all(...ownerEmails, ...ownerEmails);
+
+        const grantStmt = db.prepare(`
+            INSERT INTO subscriptions (user_id, plan, status, source, trial_used, started_at, expires_at, created_at, updated_at)
+            VALUES (?, 'pro_family', 'active', 'manual_grant', 0, ?, NULL, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                plan = 'pro_family',
+                status = 'active',
+                source = 'manual_grant',
+                expires_at = NULL,
+                updated_at = excluded.updated_at
+        `);
+        for (const owner of ownerUsers) {
+            grantStmt.run(owner.id, nowStr, nowStr, nowStr);
+        }
+    }
+
+    // Константный бессрочный промокод для семьи и друзей автора
+    if (hasTable('promo_codes')) {
+        const nowStr = nowIso();
+        db.prepare(`
+            INSERT INTO promo_codes (code, duration_days, max_uses, used_count, expires_at, is_active, plan, is_lifetime, created_at)
+            VALUES ('BOBA777', 0, NULL, 0, NULL, 1, 'pro_family', 1, ?)
+            ON CONFLICT(code) DO UPDATE SET
+                duration_days = 0,
+                max_uses = NULL,
+                expires_at = NULL,
+                is_active = 1,
+                plan = 'pro_family',
+                is_lifetime = 1
+        `).run(nowStr);
+    }
 
     // Дедуп категорий/источников по (user_id, name) с перепривязкой ссылок и UNIQUE-индексы,
     // предотвращающие повторное появление дублей (баг гонки синка/регистрации).
@@ -319,19 +519,35 @@ function ensureSchemaUpToDate() {
             { table: 'budgets', column: 'category_id' },
             { table: 'auto_created_records', column: 'template_id', where: "template_type = 'category'", unique: true },
             { table: 'planned_overrides', column: 'template_id', where: "template_type = 'category'", unique: true },
-        ]);
+        ], "COALESCE(visibility, 'family') = 'family'");
         dedupeUserScopedTable('income_sources', [
             // incomes ссылается на источник по тексту (source), FK по id нет — доходы не осиротеют.
             { table: 'auto_created_records', column: 'template_id', where: "template_type = 'income_source'", unique: true },
             { table: 'planned_overrides', column: 'template_id', where: "template_type = 'income_source'", unique: true },
-        ]);
+        ], "COALESCE(visibility, 'family') = 'family'");
 
+        // Заменяем глобальный UNIQUE (user_id, name) на раздельные частичные UNIQUE-индексы,
+        // чтобы разные участники семьи могли иметь личные категории/источники с одинаковым именем
+        // без коллизии с чужими скрытыми личными категориями.
         db.exec(`
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_user_name
-            ON categories(user_id, name);
+            DROP INDEX IF EXISTS idx_categories_user_name;
+            DROP INDEX IF EXISTS idx_income_sources_user_name;
 
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_income_sources_user_name
-            ON income_sources(user_id, name);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_family_name
+            ON categories(user_id, name)
+            WHERE COALESCE(visibility, 'family') = 'family';
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_personal_name
+            ON categories(user_id, author_user_id, name)
+            WHERE visibility IN ('personal', 'private');
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_income_sources_family_name
+            ON income_sources(user_id, name)
+            WHERE COALESCE(visibility, 'family') = 'family';
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_income_sources_personal_name
+            ON income_sources(user_id, author_user_id, name)
+            WHERE visibility IN ('personal', 'private');
         `);
     } catch (error) {
         logger.error('schema_dedupe_failed', { error: error.message });

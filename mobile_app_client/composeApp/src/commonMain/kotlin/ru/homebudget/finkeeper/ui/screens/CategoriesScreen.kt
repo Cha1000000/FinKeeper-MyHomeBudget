@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import ru.homebudget.finkeeper.ui.components.AppButton
+import ru.homebudget.finkeeper.ui.components.AuthorBadgePill
 import ru.homebudget.finkeeper.ui.components.DesktopAddButton
 import ru.homebudget.finkeeper.ui.components.FloatingAddButton
 import ru.homebudget.finkeeper.ui.components.GlassyButtonStyle
@@ -37,9 +38,12 @@ import ru.homebudget.finkeeper.ui.components.LoadingScreen
 import ru.homebudget.finkeeper.ui.components.ScreenErrorBanner
 import ru.homebudget.finkeeper.ui.components.ScreenHeader
 import ru.homebudget.finkeeper.ui.components.ServerUnreachableBanner
+import ru.homebudget.finkeeper.ui.components.VisibilityBadgePill
+import ru.homebudget.finkeeper.ui.components.VisibilityPickerRow
 import ru.homebudget.finkeeper.ui.Strings
 import ru.homebudget.finkeeper.ui.viewmodel.CategoriesState
 import ru.homebudget.finkeeper.data.model.Category
+import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
 import ru.homebudget.finkeeper.data.model.IncomeSource
 import ru.homebudget.finkeeper.util.formatAmountForInput
 import ru.homebudget.finkeeper.util.formatCurrency
@@ -51,11 +55,13 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 @Composable
 fun CategoriesScreen(
     state: CategoriesState,
+    family: FamilyStatusResponse = FamilyStatusResponse.SOLO_DEFAULT,
+    currentUserId: Int = 0,
     onSetActiveTab: (Int) -> Unit,
-    onAddCategory: (String) -> Unit,
+    onAddCategory: (String, String) -> Unit,
     onUpdateCategory: (Int, String) -> Unit,
     onDeactivateCategory: (Int) -> Unit,
-    onAddIncomeSource: (String) -> Unit,
+    onAddIncomeSource: (String, String) -> Unit,
     onUpdateIncomeSource: (Int, String) -> Unit,
     onDeactivateIncomeSource: (Int) -> Unit,
     onRefresh: () -> Unit,
@@ -66,12 +72,12 @@ fun CategoriesScreen(
     onReorderCategories: (List<Category>) -> Unit,
     onReorderIncomeSources: (List<IncomeSource>) -> Unit,
     // Фиксированные категории
-    onAddFixedCategory: (String, Double, Int, Boolean) -> Unit,
-    onUpdateFixedCategory: (Int, String?, Double?, Int?, Boolean?) -> Unit,
+    onAddFixedCategory: (String, Double, Int, Boolean, String) -> Unit,
+    onUpdateFixedCategory: (Int, String?, Double?, Int?, Boolean?, String?) -> Unit,
     onDeactivateFixedCategory: (Int) -> Unit,
     // Фиксированные источники дохода
-    onAddFixedIncomeSource: (String, Double, Int, Boolean) -> Unit,
-    onUpdateFixedIncomeSource: (Int, String?, Double?, Int?, Boolean?) -> Unit,
+    onAddFixedIncomeSource: (String, Double, Int, Boolean, String) -> Unit,
+    onUpdateFixedIncomeSource: (Int, String?, Double?, Int?, Boolean?, String?) -> Unit,
     onDeactivateFixedIncomeSource: (Int) -> Unit,
     onDismissError: () -> Unit,
 ) {
@@ -191,11 +197,16 @@ fun CategoriesScreen(
                             onAdd = { showAddFixedDialog = true },
                         ) {
                             state.fixedCategories.forEach { cat ->
+                                val canMutate = family.canMutateEntity(cat.visibility, cat.authorUserId, currentUserId, isCategoryOrBudget = true)
                                 FixedItemCard(
                                     name = cat.name,
                                     amount = cat.fixedAmount ?: 0.0,
                                     autoDay = cat.autoDay ?: 1,
                                     requireConfirm = cat.requireConfirm == 1,
+                                    inFamily = family.inFamily,
+                                    visibility = cat.visibility,
+                                    authorName = cat.authorName,
+                                    canMutate = canMutate,
                                     onEdit = {
                                         editingFixed = EditingFixedItem(
                                             id = cat.id,
@@ -203,6 +214,7 @@ fun CategoriesScreen(
                                             amount = cat.fixedAmount ?: 0.0,
                                             autoDay = cat.autoDay ?: 1,
                                             requireConfirm = cat.requireConfirm == 1,
+                                            visibility = cat.visibility,
                                         )
                                     },
                                     onDelete = { deleteFixedId = cat.id },
@@ -217,11 +229,16 @@ fun CategoriesScreen(
                             onAdd = { showAddFixedDialog = true },
                         ) {
                             state.fixedIncomeSources.forEach { src ->
+                                val canMutate = family.canMutateEntity(src.visibility, src.authorUserId, currentUserId, isCategoryOrBudget = true)
                                 FixedItemCard(
                                     name = src.name,
                                     amount = src.fixedAmount ?: 0.0,
                                     autoDay = src.autoDay ?: 1,
                                     requireConfirm = src.requireConfirm == 1,
+                                    inFamily = family.inFamily,
+                                    visibility = src.visibility,
+                                    authorName = src.authorName,
+                                    canMutate = canMutate,
                                     onEdit = {
                                         editingFixed = EditingFixedItem(
                                             id = src.id,
@@ -229,6 +246,7 @@ fun CategoriesScreen(
                                             amount = src.fixedAmount ?: 0.0,
                                             autoDay = src.autoDay ?: 1,
                                             requireConfirm = src.requireConfirm == 1,
+                                            visibility = src.visibility,
                                         )
                                     },
                                     onDelete = { deleteFixedId = src.id },
@@ -296,8 +314,13 @@ fun CategoriesScreen(
                             }
                         } else {
                             items(activeCategories, key = { it.id }) { cat ->
+                                val canMutate = family.canMutateEntity(cat.visibility, cat.authorUserId, currentUserId, isCategoryOrBudget = true)
                                 EditableItemCard(
                                     name = cat.name,
+                                    inFamily = family.inFamily,
+                                    visibility = cat.visibility,
+                                    authorName = cat.authorName,
+                                    canMutate = canMutate,
                                     isEditing = editingId == cat.id,
                                     editingName = editingName,
                                     onEditingNameChange = { editingName = it },
@@ -331,8 +354,13 @@ fun CategoriesScreen(
                             }
                         } else {
                             items(activeIncomeSources, key = { it.id }) { src ->
+                                val canMutate = family.canMutateEntity(src.visibility, src.authorUserId, currentUserId, isCategoryOrBudget = true)
                                 EditableItemCard(
                                     name = src.name,
+                                    inFamily = family.inFamily,
+                                    visibility = src.visibility,
+                                    authorName = src.authorName,
+                                    canMutate = canMutate,
                                     isEditing = editingId == src.id,
                                     editingName = editingName,
                                     onEditingNameChange = { editingName = it },
@@ -361,12 +389,15 @@ fun CategoriesScreen(
         }
     }
 
+    val allowFamilyCategory = !family.inFamily || family.isOwner || family.permissions.canManageCategoriesAndBudgets
     if (showAddDialog) {
         AddNameDialog(
             title = if (state.activeTab == 0) Strings.NEW_CATEGORY else Strings.NEW_INCOME_SOURCE,
+            inFamily = family.inFamily,
+            allowFamily = allowFamilyCategory,
             onDismiss = { showAddDialog = false },
-            onConfirm = { name ->
-                if (state.activeTab == 0) onAddCategory(name) else onAddIncomeSource(name)
+            onConfirm = { name, visibility ->
+                if (state.activeTab == 0) onAddCategory(name, visibility) else onAddIncomeSource(name, visibility)
                 showAddDialog = false
             }
         )
@@ -390,12 +421,14 @@ fun CategoriesScreen(
         AddFixedDialog(
             title = if (state.activeTab == 0) Strings.NEW_FIXED_CATEGORY else Strings.NEW_FIXED_INCOME_SOURCE,
             isExpense = state.activeTab == 0,
+            inFamily = family.inFamily,
+            allowFamily = allowFamilyCategory,
             onDismiss = { showAddFixedDialog = false },
-            onConfirm = { name, amount, day, requireConfirm ->
+            onConfirm = { name, amount, day, requireConfirm, visibility ->
                 if (state.activeTab == 0) {
-                    onAddFixedCategory(name, amount, day, requireConfirm)
+                    onAddFixedCategory(name, amount, day, requireConfirm, visibility)
                 } else {
-                    onAddFixedIncomeSource(name, amount, day, requireConfirm)
+                    onAddFixedIncomeSource(name, amount, day, requireConfirm, visibility)
                 }
                 showAddFixedDialog = false
             },
@@ -410,12 +443,15 @@ fun CategoriesScreen(
             initialAmount = item.amount,
             initialDay = item.autoDay,
             initialRequireConfirm = item.requireConfirm,
+            initialVisibility = item.visibility,
+            inFamily = family.inFamily,
+            allowFamily = allowFamilyCategory || item.visibility == "family",
             onDismiss = { editingFixed = null },
-            onConfirm = { name, amount, day, requireConfirm ->
+            onConfirm = { name, amount, day, requireConfirm, visibility ->
                 if (state.activeTab == 0) {
-                    onUpdateFixedCategory(item.id, name, amount, day, requireConfirm)
+                    onUpdateFixedCategory(item.id, name, amount, day, requireConfirm, visibility)
                 } else {
-                    onUpdateFixedIncomeSource(item.id, name, amount, day, requireConfirm)
+                    onUpdateFixedIncomeSource(item.id, name, amount, day, requireConfirm, visibility)
                 }
                 editingFixed = null
             },
@@ -445,6 +481,10 @@ fun CategoriesScreen(
 @Composable
 private fun EditableItemCard(
     name: String,
+    inFamily: Boolean = false,
+    visibility: String = "family",
+    authorName: String? = null,
+    canMutate: Boolean = true,
     isEditing: Boolean,
     editingName: String,
     onEditingNameChange: (String) -> Unit,
@@ -488,18 +528,29 @@ private fun EditableItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Row {
-                    IconButton(onClick = onStartEdit) {
-                        IconEditPen(color = MaterialTheme.colorScheme.primary, size = 18.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (inFamily && (visibility != "family" || !authorName.isNullOrBlank())) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            VisibilityBadgePill(visibility = visibility, inFamily = true)
+                            if (visibility != "family") {
+                                AuthorBadgePill(authorName = authorName, inFamily = true)
+                            }
+                        }
                     }
-                    IconButton(onClick = onDelete) {
-                        IconTrash(color = MaterialTheme.colorScheme.error, size = 18.dp)
+                }
+                if (canMutate) {
+                    Row {
+                        IconButton(onClick = onStartEdit) {
+                            IconEditPen(color = MaterialTheme.colorScheme.primary, size = 18.dp)
+                        }
+                        IconButton(onClick = onDelete) {
+                            IconTrash(color = MaterialTheme.colorScheme.error, size = 18.dp)
+                        }
                     }
                 }
             }
@@ -510,24 +561,35 @@ private fun EditableItemCard(
 @Composable
 private fun AddNameDialog(
     title: String,
+    inFamily: Boolean = false,
+    allowFamily: Boolean = true,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
+    onConfirm: (String, String) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
+    var visibility by remember(allowFamily) { mutableStateOf(if (allowFamily) "family" else "personal") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            AppTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = Strings.NAME
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = Strings.NAME
+                )
+                VisibilityPickerRow(
+                    value = visibility,
+                    onChange = { visibility = it },
+                    inFamily = inFamily,
+                    allowFamily = allowFamily,
+                )
+            }
         },
         confirmButton = {
             TextButton(
-                onClick = { if (name.isNotBlank()) onConfirm(name) },
+                onClick = { if (name.isNotBlank()) onConfirm(name, visibility) },
                 enabled = name.isNotBlank()
             ) {
                 Text(Strings.ADD)
@@ -582,6 +644,7 @@ private data class EditingFixedItem(
     val amount: Double,
     val autoDay: Int,
     val requireConfirm: Boolean,
+    val visibility: String = "family",
 )
 
 /**
@@ -656,6 +719,10 @@ private fun FixedItemCard(
     amount: Double,
     autoDay: Int,
     requireConfirm: Boolean,
+    inFamily: Boolean = false,
+    visibility: String = "family",
+    authorName: String? = null,
+    canMutate: Boolean = true,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -673,14 +740,16 @@ private fun FixedItemCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = name,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    if (inFamily) {
+                        VisibilityBadgePill(visibility = visibility, inFamily = true)
+                    }
                     if (requireConfirm) {
-                        Spacer(Modifier.width(8.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -699,18 +768,25 @@ private fun FixedItemCard(
                     }
                 }
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${formatCurrency(amount)}  ·  ${autoDay}${Strings.DAY_OF_MONTH_SUFFIX}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row {
-                IconButton(onClick = onEdit) {
-                    IconEditPen(color = MaterialTheme.colorScheme.primary, size = 18.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${formatCurrency(amount)}  ·  ${autoDay}${Strings.DAY_OF_MONTH_SUFFIX}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (inFamily && visibility != "family") {
+                        AuthorBadgePill(authorName = authorName, inFamily = true)
+                    }
                 }
-                IconButton(onClick = onDelete) {
-                    IconTrash(color = MaterialTheme.colorScheme.error, size = 18.dp)
+            }
+            if (canMutate) {
+                Row {
+                    IconButton(onClick = onEdit) {
+                        IconEditPen(color = MaterialTheme.colorScheme.primary, size = 18.dp)
+                    }
+                    IconButton(onClick = onDelete) {
+                        IconTrash(color = MaterialTheme.colorScheme.error, size = 18.dp)
+                    }
                 }
             }
         }
@@ -725,8 +801,11 @@ private fun AddFixedDialog(
     initialAmount: Double = 0.0,
     initialDay: Int = 1,
     initialRequireConfirm: Boolean = false,
+    initialVisibility: String = "family",
+    inFamily: Boolean = false,
+    allowFamily: Boolean = true,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, amount: Double, day: Int, requireConfirm: Boolean) -> Unit,
+    onConfirm: (name: String, amount: Double, day: Int, requireConfirm: Boolean, visibility: String) -> Unit,
 ) {
     var requireConfirm by remember { mutableStateOf(initialRequireConfirm) }
     var name by remember { mutableStateOf(initialName) }
@@ -734,6 +813,9 @@ private fun AddFixedDialog(
         mutableStateOf(if (initialAmount > 0.0) formatAmountForInput(initialAmount) else "")
     }
     var dayText by remember { mutableStateOf(if (initialDay > 0) initialDay.toString() else "") }
+    var visibility by remember(allowFamily) {
+        mutableStateOf(if (initialVisibility == "family" && !allowFamily) "personal" else initialVisibility)
+    }
 
     val amount = amountText.toDoubleOrNull()
     val day = dayText.toIntOrNull()
@@ -767,6 +849,12 @@ private fun AddFixedDialog(
                     },
                     label = "${Strings.AUTO_DAY} (1–31)",
                 )
+                VisibilityPickerRow(
+                    value = visibility,
+                    onChange = { visibility = it },
+                    inFamily = inFamily,
+                    allowFamily = allowFamily,
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -794,7 +882,7 @@ private fun AddFixedDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (isValid) onConfirm(name, amount!!, day!!, requireConfirm)
+                    if (isValid) onConfirm(name, amount!!, day!!, requireConfirm, visibility)
                 },
                 enabled = isValid,
             ) {

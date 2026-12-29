@@ -6,6 +6,8 @@ const DEFAULT_DEV_ALLOWED_ORIGINS = [
     'http://127.0.0.1:5174',
     'http://localhost:4173',
     'http://127.0.0.1:4173',
+    'http://localhost:3002',
+    'http://127.0.0.1:3002',
 ];
 const DEFAULT_JSON_BODY_LIMIT = '1mb';
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
@@ -100,6 +102,16 @@ const authDebugTokenPreviewEnabled = !isProduction && process.env.AUTH_DEBUG_TOK
 const publicApiBaseUrl = process.env.PUBLIC_API_BASE_URL?.trim()
     ? trimTrailingSlashes(process.env.PUBLIC_API_BASE_URL.trim())
     : '';
+const rawBillingProvider = (process.env.BILLING_PROVIDER?.trim() || (isProduction ? 'disabled' : 'mock')).toLowerCase();
+const billingProvider = (isProduction && rawBillingProvider === 'mock') ? 'disabled' : rawBillingProvider;
+const yookassaShopId = process.env.YOOKASSA_SHOP_ID?.trim() || '';
+const yookassaSecretKey = process.env.YOOKASSA_SECRET_KEY?.trim() || '';
+const yookassaWebhookAllowIps = (process.env.YOOKASSA_WEBHOOK_ALLOW_IPS?.trim() || '')
+    .split(',')
+    .map(ip => ip.trim())
+    .filter(Boolean);
+const billingReturnUrlWeb = process.env.BILLING_RETURN_URL_WEB?.trim() || '';
+const billingReturnUrlApp = process.env.BILLING_RETURN_URL_APP?.trim() || '';
 
 const socialProviderConfigs = [
     {
@@ -181,6 +193,12 @@ module.exports = {
     nativeSocialAuthPollIntervalMs,
     authDebugTokenPreviewEnabled,
     publicApiBaseUrl,
+    billingProvider,
+    yookassaShopId,
+    yookassaSecretKey,
+    yookassaWebhookAllowIps,
+    billingReturnUrlWeb,
+    billingReturnUrlApp,
     socialProviderConfigs,
     socialProviderConfigMap,
     requiredHealthTables,

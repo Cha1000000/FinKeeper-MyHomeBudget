@@ -71,6 +71,13 @@ const RequireAuth: React.FC<{ children: React.ReactElement }> = ({ children }) =
     }
 
     if (!user) {
+        if (location.pathname !== '/' || location.search) {
+            try {
+                sessionStorage.setItem('post_login_redirect', `${location.pathname}${location.search}`);
+            } catch {
+                // ignore storage restrictions
+            }
+        }
         return <Navigate to="/login" state={{ from: location }} replace />;
     }
 

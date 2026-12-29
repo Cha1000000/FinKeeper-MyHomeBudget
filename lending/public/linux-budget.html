@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/purse.svg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Домашняя бухгалтерия для Linux (DEB, RPM, AUR) с синхронизацией на Android | FinKeeper24</title>
+  <meta name="description" content="Нативная программа домашней бухгалтерии FinKeeper24 для Linux (Ubuntu, Debian, Fedora, Arch Linux, CachyOS). Пакеты DEB, RPM и AUR finkeeper24-bin с синхронизацией на смартфон Android и в браузер." />
+  <meta name="keywords" content="домашняя бухгалтерия linux, учет расходов ubuntu debian, finkeeper24-bin aur, программа учета финансов arch linux, домашняя бухгалтерия cachyos" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <link rel="canonical" href="https://finkeeper24.ru/linux-budget.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:locale" content="ru_RU" />
+  <meta property="og:title" content="Домашняя бухгалтерия для Linux (DEB, RPM, AUR) | FinKeeper24" />
+  <meta property="og:description" content="Собственные пакеты DEB, RPM и AUR finkeeper24-bin для Linux. Общий бюджет с Android и браузером, локальная база SQLite и работа без интернета." />
+  <meta property="og:url" content="https://finkeeper24.ru/linux-budget.html" />
+  <meta property="og:image" content="https://finkeeper24.ru/og-image.webp" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        "headline": "Домашняя бухгалтерия для Linux с синхронизацией на Android и Web",
+        "description": "Установка FinKeeper24 на Ubuntu, Debian, Fedora, Arch Linux и CachyOS через DEB, RPM и пакет AUR finkeeper24-bin.",
+        "inLanguage": "ru-RU",
+        "url": "https://finkeeper24.ru/linux-budget.html",
+        "publisher": {
+          "@type": "Organization",
+          "name": "FinKeeper24",
+          "url": "https://finkeeper24.ru/"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Нужно ли отдельно ставить Java на Linux для запуска FinKeeper24?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Нет, в пакеты DEB, RPM и сборку AUR finkeeper24-bin уже включена встроенная среда JRE 17. Программа ставится и запускается из меню рабочего стола сразу после установки."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Синхронизируются ли траты между Linux-ноутбуком и телефоном Android?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Да, на Linux и Android работает единая локальная база SQLite и фоновая синхронизация через один аккаунт. Новые траты сразу появляются на обоих устройствах."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Как обновить пакет из AUR на Arch Linux или CachyOS?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Достаточно выполнить стандартное обновление через ваш AUR-помощник, например yay -Syu. Пакет finkeeper24-bin скачивает актуальный релиз с официального сайта."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.65;
+      max-width: 840px;
+      margin: 0 auto;
+      padding: 36px 20px 56px;
+      background: #0A0F1E;
+      color: #CBD5E1;
+    }
+    h1, h2, h3 { font-family: 'Manrope', 'Inter', sans-serif; color: #F8FAFC; }
+    h1 { color: #10B981; font-size: clamp(1.75rem, 4vw, 2.35rem); line-height: 1.2; margin-bottom: 0.75rem; }
+    h2 { font-size: 1.35rem; margin-top: 2.25rem; margin-bottom: 0.9rem; padding-bottom: 0.45rem; border-bottom: 1px solid rgba(16, 185, 129, 0.2); }
+    p, li { margin-bottom: 0.9rem; color: #CBD5E1; }
+    a { color: #10B981; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .top-nav { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; margin-bottom: 2rem; font-size: 0.95rem; }
+    .lead { color: #94A3B8; font-size: 1.05rem; margin-bottom: 1.75rem; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 1.75rem 0 2.25rem; }
+    .btn-primary {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 13px 22px; border-radius: 12px;
+      background: #10B981; color: #0A0F1E; font-weight: 700; font-family: 'Manrope', sans-serif;
+    }
+    .btn-primary:hover { background: #34D399; text-decoration: none; }
+    .btn-secondary {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 13px 22px; border-radius: 12px;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14); color: #E2E8F0; font-weight: 600;
+    }
+    .btn-secondary:hover { background: rgba(255,255,255,0.1); text-decoration: none; }
+    pre {
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      border-radius: 12px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 0.9rem;
+      color: #A7F3D0;
+      margin: 0.75rem 0 1.25rem;
+    }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .faq-item { padding: 16px 18px; border-radius: 14px; background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.07); margin-bottom: 12px; }
+    .faq-item h3 { margin: 0 0 6px; font-size: 1rem; color: #E2E8F0; }
+    .faq-item p { margin: 0; font-size: 0.95rem; color: #94A3B8; }
+    .footer-links { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-wrap: wrap; gap: 16px; font-size: 0.9rem; color: #64748B; }
+  </style>
+</head>
+<body>
+  <!-- Yandex.Metrika counter -->
+  <script type="text/javascript">
+      (function(m,e,t,r,i,k,a){
+          m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+          m[i].l=1*new Date();
+          for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
+          k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+      })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=114875687', 'ym');
+      ym(114875687, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
+  </script>
+  <noscript><div><img src="https://mc.yandex.ru/watch/114875687" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
+
+  <nav class="top-nav" aria-label="Навигация">
+    <a href="/">← На главную FinKeeper24</a>
+    <a href="/downloads.html" onclick="window.ym && ym(114875687, 'reachGoal', 'downloads_page_click', { source: 'linux_guide' });">Все загрузки (2.3.0)</a>
+  </nav>
+
+  <main>
+    <h1>Домашняя бухгалтерия для Linux с синхронизацией на Android</h1>
+    <p class="lead">Для Linux непросто найти учёт личных финансов с русским интерфейсом, диаграммами и нормальным приложением на смартфоне. У FinKeeper24 есть готовые сборки под популярные дистрибутивы, единая база и веб-доступ из любого браузера.</p>
+
+    <div class="cta-row">
+      <a href="/downloads.html" class="btn-primary" onclick="window.ym && ym(114875687, 'reachGoal', 'downloads_page_click', { source: 'linux_guide_cta' });">Скачать DEB / RPM</a>
+      <a href="https://aur.archlinux.org/packages/finkeeper24-bin" target="_blank" rel="noopener noreferrer" class="btn-secondary" onclick="window.ym && ym(114875687, 'reachGoal', 'desktop_download_click', { platform: 'linux_aur_guide' });">Пакет в AUR</a>
+    </div>
+
+    <h2>Установка на Arch Linux, CachyOS, Manjaro</h2>
+    <p>Пакет <code>finkeeper24-bin</code> доступен в AUR. Для установки через <code>yay</code> или <code>paru</code> достаточно одной команды:</p>
+    <pre><code>yay -S finkeeper24-bin</code></pre>
+
+    <h2>Установка на Ubuntu, Debian, Linux Mint</h2>
+    <p>Скачайте актуальный <code>.deb</code> пакет на странице <a href="/downloads.html">загрузок</a> и установите через <code>apt</code>:</p>
+    <pre><code>sudo apt install ./finkeeper24_*_amd64.deb</code></pre>
+
+    <h2>Установка на Fedora, RHEL, openSUSE</h2>
+    <p>Скачайте <code>.rpm</code> пакет со страницы <a href="/downloads.html">загрузок</a> и поставьте через <code>dnf</code>:</p>
+    <pre><code>sudo dnf install ./finkeeper24-*.x86_64.rpm</code></pre>
+
+    <h2>Что внутри десктопного клиента</h2>
+    <ul>
+      <li>Общий клиент на базе Kotlin Multiplatform и Compose Desktop со встроенной средой JRE 17.</li>
+      <li>Локальная база SQLite: записи открываются и добавляются даже без интернета.</li>
+      <li>Автоматическая синхронизация по WebSocket с приложением на Android (<a href="https://www.rustore.ru/catalog/app/ru.homebudget.finkeeper" target="_blank" rel="noopener noreferrer" onclick="window.ym && ym(114875687, 'reachGoal', 'rustore_click', { source: 'linux_guide' });">RuStore</a>) и <a href="https://app.finkeeper24.ru" target="_blank" rel="noopener noreferrer" onclick="window.ym && ym(114875687, 'reachGoal', 'open_web_click', { source: 'linux_guide' });">веб-версией</a>.</li>
+      <li>Светлая, ночная и тёмные темы, встроенный калькулятор в полях суммы, бэкапы на сервере.</li>
+    </ul>
+
+    <h2>Частые вопросы</h2>
+    <div class="faq-item">
+      <h3>Нужно ли отдельно ставить Java на Linux для запуска FinKeeper24?</h3>
+      <p>Нет, в пакеты DEB, RPM и сборку AUR finkeeper24-bin уже включена встроенная среда JRE 17. Программа ставится и запускается из меню рабочего стола сразу после установки.</p>
+    </div>
+    <div class="faq-item">
+      <h3>Синхронизируются ли траты между Linux-ноутбуком и телефоном Android?</h3>
+      <p>Да, на Linux и Android работает единая локальная база SQLite и фоновая синхронизация через один аккаунт. Новые траты сразу появляются на обоих устройствах.</p>
+    </div>
+    <div class="faq-item">
+      <h3>Как обновить пакет из AUR на Arch Linux или CachyOS?</h3>
+      <p>Достаточно выполнить стандартное обновление через ваш AUR-помощник, например <code>yay -Syu</code>. Пакет finkeeper24-bin скачивает актуальный релиз с официального сайта.</p>
+    </div>
+  </main>
+
+  <footer class="footer-links">
+    <a href="/">Главная</a>
+    <a href="/downloads.html">Скачать</a>
+    <a href="/zamena-excel.html">Замена Excel</a>
+    <a href="/semejnyj-byudzhet.html">Бюджет без банковских карт</a>
+    <a href="/privacy.html">Политика конфиденциальности</a>
+  </footer>
+</body>
+</html>

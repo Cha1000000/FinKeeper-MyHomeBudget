@@ -52,6 +52,9 @@ class IncomeRepository(
                             amount = local.amount.toDouble(),
                             date = local.date,
                             description = local.description,
+                            authorUserId = local.authorUserId?.toInt(),
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                     }
 
@@ -80,6 +83,9 @@ class IncomeRepository(
                             amount = local.amount.toDouble(),
                             date = local.date,
                             description = local.description,
+                            authorUserId = local.authorUserId?.toInt(),
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                     }
 
@@ -101,9 +107,12 @@ class IncomeRepository(
         amount: Double,
         description: String? = null,
         date: String,
+        visibility: String = "family",
     ): Result<RemoteIncome> =
         withContext(Dispatchers.Default) {
             try {
+                val authorId = currentUserId.takeIf { it > 0L } ?: userId
+                val authorName = tokenStorage.username
                 val localId =
                     incomeDao.insertAndReturn(
                         userId = userId,
@@ -114,6 +123,9 @@ class IncomeRepository(
                         date = date,
                         serverId = null,
                         syncStatus = SyncStatus.PENDING.value,
+                        authorUserId = authorId,
+                        authorName = authorName,
+                        visibility = visibility,
                     )
 
                 val localIncome = incomeDao.getById(localId)!!
@@ -126,6 +138,9 @@ class IncomeRepository(
                         source = localIncome.incomeSourceId.toString(),
                         amount = localIncome.amount.toDouble(),
                         date = localIncome.date,
+                        authorUserId = localIncome.authorUserId?.toInt(),
+                        authorName = localIncome.authorName,
+                        visibility = localIncome.visibility,
                     )
 
                 // Добавляем операцию в очередь синхронизации
@@ -152,6 +167,7 @@ class IncomeRepository(
         id: Long,
         amount: Double? = null,
         description: String? = null,
+        visibility: String? = null,
     ): Result<Unit> =
         withContext(Dispatchers.Default) {
             try {
@@ -166,6 +182,9 @@ class IncomeRepository(
                     date = existing.date,
                     serverId = existing.serverId,
                     syncStatus = SyncStatus.PENDING.value,
+                    authorUserId = existing.authorUserId,
+                    authorName = existing.authorName,
+                    visibility = visibility ?: existing.visibility,
                 )
 
                 // Добавляем операцию в очередь синхронизации
@@ -282,6 +301,9 @@ class IncomeRepository(
                                 updatedAt = remote.updatedAt ?: existing.updatedAt,
                                 serverId = remote.id.toString(),
                                 syncStatus = SyncStatus.SYNCED.value,
+                                authorUserId = remote.authorUserId?.toLong(),
+                                authorName = remote.authorName,
+                                visibility = remote.visibility,
                             )
                         } else {
                             incomeDao.insertAndReturn(
@@ -295,6 +317,9 @@ class IncomeRepository(
                                 updatedAt = remote.updatedAt,
                                 serverId = remote.id.toString(),
                                 syncStatus = SyncStatus.SYNCED.value,
+                                authorUserId = remote.authorUserId?.toLong(),
+                                authorName = remote.authorName,
+                                visibility = remote.visibility,
                             )
                         }
                     }

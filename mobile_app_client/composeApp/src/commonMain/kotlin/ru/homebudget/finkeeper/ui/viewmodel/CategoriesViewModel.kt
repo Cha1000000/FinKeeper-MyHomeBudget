@@ -214,7 +214,7 @@ class CategoriesViewModel(
         _state.update { it.copy(incomeSources = incomeSources) }
     }
 
-    fun addCategory(name: String) {
+    fun addCategory(name: String, visibility: String = "family") {
         viewModelScope.launch {
             _state.update { it.copy(actionError = null) }
             try {
@@ -223,6 +223,7 @@ class CategoriesViewModel(
                     userId = currentUserId,
                     name = name,
                     type = "expense",
+                    visibility = visibility,
                 ).getOrThrow()
                 analyticsTracker.logEvent(
                     AnalyticsEvents.CATEGORY_ADDED,
@@ -239,6 +240,7 @@ class CategoriesViewModel(
     fun updateCategory(
         id: Int,
         name: String,
+        visibility: String? = null,
     ) {
         viewModelScope.launch {
             _state.update { it.copy(actionError = null) }
@@ -247,6 +249,7 @@ class CategoriesViewModel(
                 categoryRepository.updateCategory(
                     id = id.toLong(),
                     name = name,
+                    visibility = visibility,
                 ).getOrThrow()
 
                 loadData(showLoader = false, syncFromServer = false)
@@ -277,7 +280,7 @@ class CategoriesViewModel(
         }
     }
 
-    fun addIncomeSource(name: String) {
+    fun addIncomeSource(name: String, visibility: String = "family") {
         viewModelScope.launch {
             _state.update { it.copy(actionError = null) }
             try {
@@ -285,6 +288,7 @@ class CategoriesViewModel(
                 incomeSourceRepository.createIncomeSource(
                     userId = currentUserId,
                     name = name,
+                    visibility = visibility,
                 ).getOrThrow()
                 analyticsTracker.logEvent(
                     AnalyticsEvents.INCOME_SOURCE_ADDED,
@@ -301,6 +305,7 @@ class CategoriesViewModel(
     fun updateIncomeSource(
         id: Int,
         name: String,
+        visibility: String? = null,
     ) {
         viewModelScope.launch {
             _state.update { it.copy(actionError = null) }
@@ -309,6 +314,7 @@ class CategoriesViewModel(
                 incomeSourceRepository.updateIncomeSource(
                     id = id.toLong(),
                     name = name,
+                    visibility = visibility,
                 ).getOrThrow()
 
                 loadData(showLoader = false, syncFromServer = false)
@@ -364,7 +370,7 @@ class CategoriesViewModel(
 
     // --- Фиксированные категории ---
 
-    fun addFixedCategory(name: String, fixedAmount: Double, autoDay: Int, requireConfirm: Boolean = false) {
+    fun addFixedCategory(name: String, fixedAmount: Double, autoDay: Int, requireConfirm: Boolean = false, visibility: String = "family") {
         viewModelScope.launch {
             _state.update { it.copy(actionError = null) }
             try {
@@ -376,6 +382,7 @@ class CategoriesViewModel(
                     fixedAmount = fixedAmount,
                     autoDay = autoDay,
                     requireConfirm = requireConfirm,
+                    visibility = visibility,
                 ).getOrThrow()
                 analyticsTracker.logEvent(
                     AnalyticsEvents.CATEGORY_ADDED,
@@ -388,7 +395,7 @@ class CategoriesViewModel(
         }
     }
 
-    fun updateFixedCategory(id: Int, name: String? = null, fixedAmount: Double? = null, autoDay: Int? = null, requireConfirm: Boolean? = null) {
+    fun updateFixedCategory(id: Int, name: String? = null, fixedAmount: Double? = null, autoDay: Int? = null, requireConfirm: Boolean? = null, visibility: String? = null) {
         viewModelScope.launch {
             _state.update { it.copy(actionError = null) }
             try {
@@ -399,6 +406,7 @@ class CategoriesViewModel(
                     fixedAmount = fixedAmount,
                     autoDay = autoDay,
                     requireConfirm = requireConfirm,
+                    visibility = visibility,
                 ).getOrThrow()
                 loadData(showLoader = false, syncFromServer = false)
             } catch (e: Exception) {
@@ -428,7 +436,7 @@ class CategoriesViewModel(
 
     // --- Фиксированные источники дохода ---
 
-    fun addFixedIncomeSource(name: String, fixedAmount: Double, autoDay: Int, requireConfirm: Boolean = false) {
+    fun addFixedIncomeSource(name: String, fixedAmount: Double, autoDay: Int, requireConfirm: Boolean = false, visibility: String = "family") {
         viewModelScope.launch {
             _state.update { it.copy(actionError = null) }
             try {
@@ -439,6 +447,7 @@ class CategoriesViewModel(
                     fixedAmount = fixedAmount,
                     autoDay = autoDay,
                     requireConfirm = requireConfirm,
+                    visibility = visibility,
                 ).getOrThrow()
                 analyticsTracker.logEvent(
                     AnalyticsEvents.INCOME_SOURCE_ADDED,
@@ -451,7 +460,7 @@ class CategoriesViewModel(
         }
     }
 
-    fun updateFixedIncomeSource(id: Int, name: String? = null, fixedAmount: Double? = null, autoDay: Int? = null, requireConfirm: Boolean? = null) {
+    fun updateFixedIncomeSource(id: Int, name: String? = null, fixedAmount: Double? = null, autoDay: Int? = null, requireConfirm: Boolean? = null, visibility: String? = null) {
         viewModelScope.launch {
             _state.update { it.copy(actionError = null) }
             try {
@@ -462,6 +471,7 @@ class CategoriesViewModel(
                     fixedAmount = fixedAmount,
                     autoDay = autoDay,
                     requireConfirm = requireConfirm,
+                    visibility = visibility,
                 ).getOrThrow()
                 loadData(showLoader = false, syncFromServer = false)
             } catch (e: Exception) {

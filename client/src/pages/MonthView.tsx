@@ -7,14 +7,16 @@ import { CSS } from '@dnd-kit/utilities';
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import {
-    ensureMonth, getIncomes, getExpenses, getCategories, getBudgets, setBudget,
+    ensureMonth, getIncomes, getExpenses, getCategories, getBudgets, setBudget, getMonthSummary,
     addIncome, addExpense, deleteIncome, deleteExpense, updateExpense, updateIncome, reorderCategories, getIncomeSources, addIncomeSource,
     getPlannedRecords, setPlannedOverride, resetPlannedOverride, confirmPlanned
 } from '../api';
-import type { Month, Income, Expense, Category, Budget, IncomeSource, PlannedResponse, PlannedItem } from '../api';
+import type { Month, Income, Expense, Category, Budget, IncomeSource, PlannedResponse, PlannedItem, MonthSummary, VisibilityScope } from '../api';
 import { formatCurrency, formatDate, evalAmount, isAmountExpression, readSavedMonthDate } from '../utils';
 import Modal from '../components/Modal';
 import { useDataChanged } from '../hooks/useWebSocket';
+import { useAuth, useFamily } from '../context/AuthContext';
+import { AuthorBadge, VisibilityBadge, VisibilityPicker } from '../components/VisibilitySelector';
 import PageState from '../components/PageState';
 import StatusBanner from '../components/StatusBanner';
 
@@ -247,14 +249,18 @@ const saveMonthViewMonth = (date: Date) => {
 };
 
 const MonthView: React.FC = () => {
+    const { user } = useAuth();
+    const { family, inFamily, permissions } = useFamily();
     const [currentDate, setCurrentDate] = useState(getInitialMonthViewDate);
     const [monthData, setMonthData] = useState<Month | null>(null);
+    const [monthSummary, setMonthSummary] = useState<MonthSummary | null>(null);
     const [incomes, setIncomes] = useState<Income[]>([]);
     const [expenses, setExpenses] = useState<Expense[]>([]);
     const [allExpenses, setAllExpenses] = useState<Expense[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
     const [incomeSources, setIncomeSources] = useState<IncomeSource[]>([]);
     const [budgets, setBudgets] = useState<Budget[]>([]);
+    const [familyFilter, setFamilyFilter] = useState<string>('all');
 
     // План-слой
     const [planned, setPlanned] = useState<PlannedResponse | null>(null);
@@ -290,11 +296,18 @@ const MonthView: React.FC = () => {
     }, [isLimitInfoOpen]);
 
     // Form State
-    const [formData, setFormData] = useState({
+    const [formData, setFormData] = useState<{
+        source: string;
+        amount: string;
+        categoryId: string;
+        comment: string;
+        visibility: VisibilityScope;
+    }>({
         source: '',
         amount: '',
         categoryId: '',
-        comment: ''
+        comment: '',
+        visibility: 'family',
     });
 
     // Editing State
@@ -339,11 +352,18 @@ const MonthView: React.FC = () => {
     const openAddModal = (type: 'income' | 'expense', categoryId?: number) => {
         setActionError(null);
         setActiveTab(type);
+        const allowFamily = type === 'income' ? permissions.canAddIncomes : permissions.canAddExpenses;
+        const selectedCat = categoryId ? categories.find(c => c.id === categoryId) : undefined;
+        let defaultVis: VisibilityScope = allowFamily ? 'family' : 'personal';
+        if (selectedCat?.visibility && selectedCat.visibility !== 'family') {
+            defaultVis = selectedCat.visibility;
+        }
         setFormData({
             source: '',
             amount: '',
             categoryId: categoryId ? categoryId.toString() : '',
-            comment: ''
+            comment: '',
+            visibility: defaultVis,
         });
         setIsModalOpen(true);
     };
@@ -359,17 +379,19 @@ const MonthView: React.FC = () => {
             const mRes = await ensureMonth(year, month);
             if (requestId !== loadRequestIdRef.current) return;
 
-            const [incRes, expRes, catRes, budRes, srcRes, plannedRes] = await Promise.all([
+            const [incRes, expRes, catRes, budRes, srcRes, plannedRes, summaryRes] = await Promise.all([
                 getIncomes(mRes.data.id),
                 getExpenses(mRes.data.id),
                 getCategories(),
                 getBudgets(mRes.data.id),
                 getIncomeSources(),
-                getPlannedRecords(mRes.data.id)
+                getPlannedRecords(mRes.data.id),
+                getMonthSummary(mRes.data.id),
             ]);
             if (requestId !== loadRequestIdRef.current) return;
 
             setMonthData(mRes.data);
+            setMonthSummary(summaryRes.data);
             setPlanned(plannedRes.data);
             setIncomes(incRes.data);
             setAllExpenses(expRes.data);
@@ -403,7 +425,7 @@ const MonthView: React.FC = () => {
     }, []);
 
     // Refresh on WebSocket data changes
-    useDataChanged(['income', 'expense', 'category', 'budget', 'income_source', 'planned', 'all'], () => { loadData(); });
+    useDataChanged(['income', 'expense', 'category', 'budget', 'income_source', 'planned', 'family', 'all'], () => { loadData(); });
 
     const handlePrevMonth = () => {
         const newDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
@@ -448,7 +470,8 @@ const MonthView: React.FC = () => {
                     month_id: monthData.id,
                     source: sourceName || existingSource?.name || '',
                     amount: amountValue,
-                    date: new Date().toISOString()
+                    date: new Date().toISOString(),
+                    visibility: inFamily ? formData.visibility : 'family',
                 });
             } else {
                 const categoryId = parseInt(formData.categoryId, 10);
@@ -461,14 +484,15 @@ const MonthView: React.FC = () => {
                     category_id: categoryId,
                     amount: amountValue,
                     date: new Date().toISOString(),
-                    comment: formData.comment
+                    comment: formData.comment,
+                    visibility: inFamily ? formData.visibility : 'family',
                 });
                 
                 // Auto-expand the category we just added to
                 setExpandedCategories(prev => ({ ...prev, [categoryId]: true }));
             }
             setIsModalOpen(false);
-            setFormData({ source: '', amount: '', categoryId: '', comment: '' });
+            setFormData({ source: '', amount: '', categoryId: '', comment: '', visibility: 'family' });
             void loadData();
         } catch (err) {
             console.error(err);
@@ -574,20 +598,24 @@ const MonthView: React.FC = () => {
         try {
             setActionError(null);
             if (addToList) {
-                await addIncomeSource({ name: newSourceName });
+                const sourceVis: VisibilityScope = inFamily
+                    ? (permissions.canManageCategoriesAndBudgets ? formData.visibility : 'personal')
+                    : 'family';
+                await addIncomeSource({ name: newSourceName, visibility: sourceVis });
             }
             
             await addIncome({
                 month_id: monthData.id,
                 source: newSourceName,
                 amount: evalAmount(formData.amount) ?? 0,
-                date: new Date().toISOString()
+                date: new Date().toISOString(),
+                visibility: inFamily ? formData.visibility : 'family',
             });
             
             setShowNewSourceConfirm(false);
             setNewSourceName('');
             setIsModalOpen(false);
-            setFormData({ source: '', amount: '', categoryId: '', comment: '' });
+            setFormData({ source: '', amount: '', categoryId: '', comment: '', visibility: 'family' });
             void loadData();
         } catch (err) {
             console.error(err);
@@ -755,15 +783,48 @@ const MonthView: React.FC = () => {
         );
     };
 
-    const totalIncome = incomes.reduce((sum, item) => sum + item.amount, 0);
-    const totalExpense = expenses.reduce((sum, item) => sum + item.amount, 0);
-    const totalAllExpenses = allExpenses.reduce((sum, item) => sum + item.amount, 0);
+    const matchesFamilyFilter = (item: { author_user_id?: number | null; visibility?: VisibilityScope }) => {
+        if (!inFamily || familyFilter === 'all') return true;
+        const vis = item.visibility || 'family';
+        if (familyFilter === 'family') return vis === 'family';
+        if (familyFilter === 'my_personal') return vis !== 'family' && item.author_user_id === user?.id;
+        if (familyFilter.startsWith('member:')) {
+            const memberId = Number(familyFilter.slice('member:'.length));
+            return item.author_user_id === memberId;
+        }
+        return true;
+    };
+
+    const canMutateRecord = (item: { author_user_id?: number | null; visibility?: VisibilityScope }) => {
+        if (!inFamily) return true;
+        const vis = item.visibility || 'family';
+        const isAuthor = item.author_user_id === user?.id;
+        if (vis !== 'family') return isAuthor;
+        if (permissions.editDeleteScope === 'all') return true;
+        if (permissions.editDeleteScope === 'own') return isAuthor;
+        return false;
+    };
+
+    const filteredIncomes = incomes.filter(matchesFamilyFilter);
+    const filteredExpenses = expenses.filter(matchesFamilyFilter);
+    const maskedExpenses = familyFilter === 'all' ? (monthSummary?.maskedExpenses ?? []) : [];
+    const maskedIncomes = familyFilter === 'all' ? (monthSummary?.maskedIncomes ?? []) : [];
+
+    const totalIncome = familyFilter === 'all' && monthSummary
+        ? monthSummary.income
+        : filteredIncomes.reduce((sum, item) => sum + item.amount, 0);
+    const totalExpense = familyFilter === 'all' && monthSummary?.visibleExpenses !== undefined
+        ? monthSummary.visibleExpenses
+        : filteredExpenses.reduce((sum, item) => sum + item.amount, 0);
+    const totalAllExpenses = familyFilter === 'all' && monthSummary
+        ? monthSummary.expenses
+        : allExpenses.filter(matchesFamilyFilter).reduce((sum, item) => sum + item.amount, 0);
     const totalLimit = budgets.reduce((sum, item) => sum + item.limit_amount, 0);
     const plannedExpensesTotal = planned?.totals.plannedExpenses ?? 0;
     const plannedIncomesTotal = planned?.totals.plannedIncomes ?? 0;
 
     // Grouping Expenses with Budget Info
-    const groupedExpenses = expenses.reduce((acc, item) => {
+    const groupedExpenses = filteredExpenses.reduce((acc, item) => {
         const catId = item.category_id;
         if (!acc[catId]) {
             acc[catId] = {
@@ -978,6 +1039,30 @@ const MonthView: React.FC = () => {
                 </button>
             </div>
 
+            {inFamily && (
+                <div className="flex flex-wrap items-center gap-2">
+                    {[
+                        { id: 'all', label: 'Все доступные' },
+                        { id: 'family', label: 'Общие' },
+                        { id: 'my_personal', label: 'Мои личные' },
+                        ...family.members.map(m => ({ id: `member:${m.userId}`, label: m.isCurrentUser ? `${m.username} (Вы)` : m.username })),
+                    ].map(chip => (
+                        <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() => setFamilyFilter(chip.id)}
+                            className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                                familyFilter === chip.id
+                                    ? 'bg-emerald-600 text-white shadow-sm'
+                                    : 'border border-[var(--color-border-default)] bg-[var(--color-surface)] text-slate-600 dark:text-[var(--color-text-muted)] hover:border-emerald-500/40'
+                            }`}
+                        >
+                            {chip.label}
+                        </button>
+                    ))}
+                </div>
+            )}
+
             {/* Tables */}
             <div className="bg-[var(--color-surface)]/90 dark:bg-[var(--color-surface)]/90 backdrop-blur-md rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-sm dark:shadow-none border border-[var(--color-border-default)] dark:border-[var(--color-border-default)] overflow-hidden transition-colors">
                 {activeTab === 'expense' ? (
@@ -996,7 +1081,7 @@ const MonthView: React.FC = () => {
                             onOverride={openOverrideModal}
                             onReset={handleResetPlanned}
                         />
-                        {expenses.length === 0 && (
+                        {filteredExpenses.length === 0 && maskedExpenses.length === 0 && (
                             <div className="p-6">
                                 <PageState
                                     variant="empty"
@@ -1029,7 +1114,13 @@ const MonthView: React.FC = () => {
                                             itemsContent={group.items.map(item => (
                                                 <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-[#1a222d] group/row transition-colors">
                                                     <td className="p-4 pl-12 text-sm text-slate-500 dark:text-[var(--color-text-muted)] w-32 whitespace-nowrap">{formatDate(item.date)}</td>
-                                                    <td className="p-4 text-sm text-slate-600 dark:text-slate-300">{item.comment}</td>
+                                                    <td className="p-4 text-sm text-slate-600 dark:text-slate-300">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <span>{item.comment}</span>
+                                                            {inFamily && <AuthorBadge authorName={item.author_name} />}
+                                                            {inFamily && <VisibilityBadge visibility={item.visibility} />}
+                                                        </div>
+                                                    </td>
                                                     <td className="p-4 text-sm font-medium text-right w-32">
                                                         {editingId === item.id && activeTab === 'expense' ? (
                                                             <input
@@ -1049,6 +1140,7 @@ const MonthView: React.FC = () => {
                                                         )}
                                                     </td>
                                                     <td className="p-4 w-24 text-right">
+                                                        {canMutateRecord(item) && (
                                                         <div className="flex items-center justify-end gap-1 opacity-100 md:opacity-0 md:group-hover/row:opacity-100 transition-opacity">
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); handleEditClick(item); }}
@@ -1065,6 +1157,7 @@ const MonthView: React.FC = () => {
                                                                 <Trash2 className="w-4 h-4" />
                                                             </button>
                                                         </div>
+                                                        )}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -1084,6 +1177,21 @@ const MonthView: React.FC = () => {
                                 })}
                             </SortableContext>
                         </DndContext>
+                        {maskedExpenses.length > 0 && (
+                            <div className="bg-slate-50/60 dark:bg-[var(--color-surface-soft)]/40 divide-y divide-slate-100/60 dark:divide-[var(--color-border-default)]/60">
+                                {maskedExpenses.map(row => (
+                                    <div key={row.author_user_id} className="flex items-center justify-between px-6 py-3.5 text-sm">
+                                        <div className="flex items-center gap-2 text-slate-500 dark:text-[var(--color-text-muted)]">
+                                            <span className="font-semibold">Скрытые операции ({row.author_name})</span>
+                                            <span className="text-xs opacity-75">· {row.count} шт.</span>
+                                        </div>
+                                        <span className="font-bold tabular-nums text-slate-600 dark:text-slate-300">
+                                            {formatCurrency(row.total_amount)}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 ) : (
                     <>
@@ -1111,23 +1219,31 @@ const MonthView: React.FC = () => {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100/60 dark:divide-[var(--color-border-default)]/60">
-                            {incomes.length === 0 && (
+                            {filteredIncomes.length === 0 && maskedIncomes.length === 0 && (
                                 <tr>
                                     <td colSpan={4} className="p-6">
                                         <PageState
                                             variant="empty"
                                             title="Доходов пока нет"
-                                            description="Добавьте первый доход за этот месяц, чтобы начать расчёт баланса."
+                                            description={inFamily && permissions.incomesView === 'none'
+                                                ? 'Общие доходы семьи скрыты настройками роли. Вы можете вести здесь свои личные доходы.'
+                                                : 'Добавьте первый доход за этот месяц, чтобы начать расчёт баланса.'}
                                             actionLabel="Добавить доход"
                                             onAction={() => openAddModal('income')}
                                         />
                                     </td>
                                 </tr>
                             )}
-                            {incomes.map(item => (
+                            {filteredIncomes.map(item => (
                                 <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-[#1a222d] group/row transition-colors">
                                     <td className="p-4 text-sm text-slate-500 dark:text-[var(--color-text-muted)]">{formatDate(item.date)}</td>
-                                    <td className="p-4 font-medium text-slate-700 dark:text-[var(--color-text-main)]">{item.source}</td>
+                                    <td className="p-4 font-medium text-slate-700 dark:text-[var(--color-text-main)]">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span>{item.source}</span>
+                                            {inFamily && <AuthorBadge authorName={item.author_name} />}
+                                            {inFamily && <VisibilityBadge visibility={item.visibility} />}
+                                        </div>
+                                    </td>
                                     <td className="p-4 font-medium text-right text-emerald-600 dark:text-emerald-400">
                                         {editingId === item.id && activeTab === 'income' ? (
                                             <input
@@ -1146,6 +1262,7 @@ const MonthView: React.FC = () => {
                                         )}
                                     </td>
                                     <td className="p-4 w-24 text-right">
+                                        {canMutateRecord(item) && (
                                         <div className="flex items-center justify-end gap-1 opacity-100 md:opacity-0 md:group-hover/row:opacity-100 transition-opacity">
                                             <button
                                                 onClick={() => handleEditClick(item)}
@@ -1162,7 +1279,20 @@ const MonthView: React.FC = () => {
                                                 <Trash2 className="w-4 h-4" />
                                             </button>
                                         </div>
+                                        )}
                                     </td>
+                                </tr>
+                            ))}
+                            {maskedIncomes.map(row => (
+                                <tr key={`masked-${row.author_user_id}`} className="bg-slate-50/50 dark:bg-[var(--color-surface-soft)]/30">
+                                    <td className="p-4 text-xs text-slate-400">—</td>
+                                    <td className="p-4 text-sm font-semibold text-slate-500 dark:text-[var(--color-text-muted)]">
+                                        Скрытые доходы ({row.author_name}) · {row.count} шт.
+                                    </td>
+                                    <td className="p-4 text-sm font-bold text-right text-emerald-600/80 dark:text-emerald-400/80 tabular-nums">
+                                        {formatCurrency(row.total_amount)}
+                                    </td>
+                                    <td className="p-4 w-24"></td>
                                 </tr>
                             ))}
                         </tbody>
@@ -1209,7 +1339,18 @@ const MonthView: React.FC = () => {
                                 list="income-sources-list"
                                 required
                                 value={formData.source}
-                                onChange={e => setFormData({ ...formData, source: e.target.value })}
+                                onChange={e => {
+                                    const nextSource = e.target.value;
+                                    const matched = incomeSources.find(s => s.name.toLowerCase() === nextSource.trim().toLowerCase());
+                                    const autoVis: VisibilityScope | undefined = matched?.visibility && matched.visibility !== 'family'
+                                        ? matched.visibility
+                                        : undefined;
+                                    setFormData(prev => ({
+                                        ...prev,
+                                        source: nextSource,
+                                        visibility: autoVis ?? prev.visibility,
+                                    }));
+                                }}
                                 className="w-full p-2 border border-gray-300 dark:border-[var(--color-border-strong)] rounded-lg focus:ring-2 focus:ring-[var(--color-primary)]/20 focus:border-[var(--color-primary)] outline-none bg-[var(--color-surface)] dark:bg-[var(--color-surface-soft)] text-slate-900 dark:text-[var(--color-text-main)] transition-colors"
                                 placeholder="Например: Зарплата"
                             />
@@ -1226,14 +1367,27 @@ const MonthView: React.FC = () => {
                                 <select
                                     required
                                     value={formData.categoryId}
-                                    onChange={e => setFormData({ ...formData, categoryId: e.target.value })}
+                                    onChange={e => {
+                                        const nextCatId = e.target.value;
+                                        const cat = categories.find(c => String(c.id) === nextCatId);
+                                        const autoVis: VisibilityScope | undefined = cat?.visibility && cat.visibility !== 'family'
+                                            ? cat.visibility
+                                            : (permissions.canAddExpenses ? 'family' : 'personal');
+                                        setFormData(prev => ({
+                                            ...prev,
+                                            categoryId: nextCatId,
+                                            visibility: autoVis,
+                                        }));
+                                    }}
                                     aria-label="Категория расхода"
                                     title="Категория расхода"
                                     className="w-full p-2 border border-gray-300 dark:border-[var(--color-border-strong)] rounded-lg focus:ring-2 focus:ring-[var(--color-primary)]/20 focus:border-[var(--color-primary)] outline-none bg-[var(--color-surface)] dark:bg-[var(--color-surface-soft)] text-slate-900 dark:text-[var(--color-text-main)] transition-colors"
                                 >
                                     <option value="">Выберите категорию</option>
                                     {categories.map(cat => (
-                                        <option key={cat.id} value={cat.id}>{cat.name}</option>
+                                        <option key={cat.id} value={cat.id}>
+                                            {cat.name}{inFamily && cat.visibility && cat.visibility !== 'family' ? ' (личная)' : ''}
+                                        </option>
                                     ))}
                                 </select>
                             </div>
@@ -1248,6 +1402,14 @@ const MonthView: React.FC = () => {
                                 />
                             </div>
                         </>
+                    )}
+
+                    {inFamily && (
+                        <VisibilityPicker
+                            value={formData.visibility}
+                            onChange={(v) => setFormData(prev => ({ ...prev, visibility: v }))}
+                            allowFamily={activeTab === 'income' ? permissions.canAddIncomes : permissions.canAddExpenses}
+                        />
                     )}
 
                     {actionError ? (

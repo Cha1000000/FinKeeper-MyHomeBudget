@@ -42,7 +42,10 @@ class SavingsTransactionDao(private val database: FinKeeperDatabase) {
         createdAt: String? = null,
         updatedAt: String? = null,
         serverId: String? = null,
-        syncStatus: String = "synced"
+        syncStatus: String = "synced",
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ): Long {
         val now = getCurrentDateTime()
         return database.transactionWithResult {
@@ -54,6 +57,9 @@ class SavingsTransactionDao(private val database: FinKeeperDatabase) {
                 type = type,
                 description = description,
                 date = date,
+                author_user_id = authorUserId,
+                author_name = authorName,
+                visibility = visibility,
                 created_at = createdAt ?: now,
                 updated_at = updatedAt ?: createdAt ?: now,
                 server_id = serverId,
@@ -76,7 +82,10 @@ class SavingsTransactionDao(private val database: FinKeeperDatabase) {
         date: String,
         updatedAt: String? = null,
         serverId: String? = null,
-        syncStatus: String = "synced"
+        syncStatus: String = "synced",
+        authorUserId: Long? = null,
+        authorName: String? = null,
+        visibility: String = "family",
     ) {
         val now = getCurrentDateTime()
         queries.updateSavingsTransactionById(
@@ -86,6 +95,9 @@ class SavingsTransactionDao(private val database: FinKeeperDatabase) {
             type = type,
             description = description,
             date = date,
+            author_user_id = authorUserId,
+            author_name = authorName,
+            visibility = visibility,
             updated_at = updatedAt ?: now,
             server_id = serverId,
             sync_status = syncStatus,
@@ -179,7 +191,10 @@ class SavingsTransactionDao(private val database: FinKeeperDatabase) {
             createdAt = entity.created_at,
             updatedAt = entity.updated_at,
             serverId = entity.server_id,
-            syncStatus = entity.sync_status
+            syncStatus = entity.sync_status,
+            authorUserId = entity.author_user_id,
+            authorName = entity.author_name,
+            visibility = entity.visibility,
         )
     }
     
@@ -204,5 +219,8 @@ data class SavingsTransaction(
     val createdAt: String,
     val updatedAt: String,
     val serverId: String?,
-    val syncStatus: String
+    val syncStatus: String,
+    val authorUserId: Long? = null,
+    val authorName: String? = null,
+    val visibility: String = "family",
 )

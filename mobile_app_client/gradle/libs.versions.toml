@@ -19,6 +19,7 @@ androidx-security-crypto = "1.1.0"
 androidx-compose-ui-tooling-preview = "1.12.1"
 reorderable = "3.1.0"
 rustore-appupdate = "10.5.1"
+rustore-review = "10.5.1"
 credential-secure-storage = "1.0.3"
 appmetrica = "8.6.0"
 appmetrica-gradle = "2.1.0"
@@ -76,6 +77,7 @@ androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling
 # Прочее
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 rustore-appupdate = { module = "ru.rustore.sdk:appupdate", version.ref = "rustore-appupdate" }
+rustore-review = { module = "ru.rustore.sdk:review", version.ref = "rustore-review" }
 credential-secure-storage = { module = "com.microsoft:credential-secure-storage", version.ref = "credential-secure-storage" }
 appmetrica-analytics = { group = "io.appmetrica.analytics", name = "analytics", version.ref = "appmetrica" }
 

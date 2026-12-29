@@ -167,6 +167,60 @@ class SyncManager(
         syncAll()
     }
 
+    /**
+     * Вызывается при вступлении в семью, выходе/роспуске семьи или изменении прав доступа:
+     * удаляет локальный synced-кэш текущего пользователя (не трогая невыгруженные офлайн-правки),
+     * чтобы скрытые или чужие записи не оставались локально, и запускает полную синхронизацию.
+     */
+    fun resetSyncedCacheAndSync(monthId: Long? = null) {
+        scope.launch {
+            val uid = currentUserId
+            if (uid <= 0L) return@launch
+            try {
+                expenseDao.getAllByUser(uid)
+                    .filter { it.syncStatus == SyncStatus.SYNCED.value && !hasActiveQueueOperation(EntityType.EXPENSE.value, it.id) }
+                    .forEach { expenseDao.deleteById(it.id) }
+                incomeDao.getAllByUser(uid)
+                    .filter { it.syncStatus == SyncStatus.SYNCED.value && !hasActiveQueueOperation(EntityType.INCOME.value, it.id) }
+                    .forEach { incomeDao.deleteById(it.id) }
+                budgetDao.getByUser(uid)
+                    .filter { it.syncStatus == SyncStatus.SYNCED.value && !hasActiveQueueOperation(EntityType.BUDGET.value, it.id) }
+                    .forEach { budgetDao.deleteById(it.id) }
+                savingsTransactionDao.getAllByUser(uid)
+                    .filter { it.syncStatus == SyncStatus.SYNCED.value && !hasActiveQueueOperation(EntityType.SAVINGS_TRANSACTION.value, it.id) }
+                    .forEach { savingsTransactionDao.deleteById(it.id) }
+                savingsGoalDao.getAllByUser(uid)
+                    .filter {
+                        it.syncStatus == SyncStatus.SYNCED.value &&
+                            !hasActiveQueueOperation(EntityType.SAVINGS_GOAL.value, it.id) &&
+                            !hasActiveSavingsGoalDependents(it.id)
+                    }
+                    .forEach { savingsGoalDao.deleteById(it.id) }
+                categoryDao.getAllByUser(uid)
+                    .filter {
+                        it.syncStatus == SyncStatus.SYNCED.value &&
+                            !hasActiveQueueOperation(EntityType.CATEGORY.value, it.id) &&
+                            !hasActiveCategoryDependents(it.id)
+                    }
+                    .forEach { categoryDao.deleteById(it.id) }
+                incomeSourceDao.getAllByUser(uid)
+                    .filter {
+                        it.syncStatus == SyncStatus.SYNCED.value &&
+                            !hasActiveQueueOperation(EntityType.INCOME_SOURCE.value, it.id) &&
+                            !hasActiveIncomeSourceDependents(it.id)
+                    }
+                    .forEach { incomeSourceDao.deleteById(it.id) }
+                syncStateStorage.lastDeletedRecordsSyncAt = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                println("[SYNC] resetSyncedCacheAndSync cleanup warning: ${e.message}")
+            }
+            _dataUpdated.tryEmit(Unit)
+            syncAll(monthId)
+        }
+    }
+
     private val queue =
         SyncQueueCoordinator(
             syncQueueDao = syncQueueDao,
@@ -465,6 +519,9 @@ class SyncManager(
                             updatedAt = deletedRecord.deletedAt,
                             serverId = local.serverId,
                             syncStatus = SyncStatus.SYNCED.value,
+                            authorUserId = local.authorUserId,
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                         true
                     } else {
@@ -496,6 +553,9 @@ class SyncManager(
                             updatedAt = deletedRecord.deletedAt,
                             serverId = local.serverId,
                             syncStatus = SyncStatus.SYNCED.value,
+                            authorUserId = local.authorUserId,
+                            authorName = local.authorName,
+                            visibility = local.visibility,
                         )
                         true
                     } else {
@@ -821,6 +881,7 @@ class SyncManager(
                             fixedAmount = category.fixedAmount?.let { it.toDouble() / 100.0 },
                             autoDay = category.autoDay?.toInt(),
                             requireConfirm = if (category.isFixed == 1L) category.requireConfirm.toInt() else null,
+                            visibility = category.visibility,
                             operationId = operationId,
                         )
                     }
@@ -851,6 +912,7 @@ class SyncManager(
                         fixedAmount = category.fixedAmount?.let { it.toDouble() / 100.0 },
                         autoDay = category.autoDay?.toInt(),
                         requireConfirm = category.requireConfirm.toInt(),
+                        visibility = category.visibility,
                     ),
                 operationId = updateOperationId(item, hadServerId = knownServerId != null),
             )
@@ -881,6 +943,7 @@ class SyncManager(
                             fixedAmount = source.fixedAmount?.let { it.toDouble() / 100.0 },
                             autoDay = source.autoDay?.toInt(),
                             requireConfirm = if (source.isFixed == 1L) source.requireConfirm.toInt() else null,
+                            visibility = source.visibility,
                             operationId = operationId,
                         )
                     }
@@ -911,6 +974,7 @@ class SyncManager(
                         fixedAmount = source.fixedAmount?.let { it.toDouble() / 100.0 },
                         autoDay = source.autoDay?.toInt(),
                         requireConfirm = source.requireConfirm.toInt(),
+                        visibility = source.visibility,
                     ),
                 operationId = updateOperationId(item, hadServerId = knownServerId != null),
             )
@@ -959,6 +1023,7 @@ class SyncManager(
                                 source = source.name,
                                 amount = income.amount.toDouble(),
                                 date = income.date,
+                                visibility = income.visibility,
                             ),
                             operationId,
                         )
@@ -976,7 +1041,12 @@ class SyncManager(
             }
 
         val remote =
-            apiClient.updateIncome(serverId, income.amount.toDouble(), updateOperationId(item, hadServerId = knownServerId != null))
+            apiClient.updateIncome(
+                id = serverId,
+                amount = income.amount.toDouble(),
+                operationId = updateOperationId(item, hadServerId = knownServerId != null),
+                visibility = income.visibility,
+            )
         applyIncomeServerSnapshot(item, income.id, remote, incomeSourceId = income.incomeSourceId)
     }
 
@@ -1021,6 +1091,7 @@ class SyncManager(
                                 amount = expense.amount.toDouble(),
                                 comment = expense.description,
                                 date = expense.date,
+                                visibility = expense.visibility,
                             ),
                             operationId,
                         )
@@ -1039,10 +1110,11 @@ class SyncManager(
 
         val remote =
             apiClient.updateExpense(
-                serverId,
-                expense.amount.toDouble(),
-                expense.description,
-                updateOperationId(item, hadServerId = knownServerId != null),
+                id = serverId,
+                amount = expense.amount.toDouble(),
+                comment = expense.description,
+                operationId = updateOperationId(item, hadServerId = knownServerId != null),
+                visibility = expense.visibility,
             )
         applyExpenseServerSnapshot(item, expense.id, remote, categoryId = expense.categoryId)
     }
@@ -1111,6 +1183,7 @@ class SyncManager(
                             fixedAmount = category.fixedAmount?.let { it.toDouble() / 100.0 },
                             autoDay = category.autoDay?.toInt(),
                             requireConfirm = if (category.isFixed == 1L) category.requireConfirm.toInt() else null,
+                            visibility = category.visibility,
                             operationId = queue.openInsertOperationId(category.userId, EntityType.CATEGORY.value, category.id),
                         )
                     }
@@ -1149,6 +1222,7 @@ class SyncManager(
                             fixedAmount = source.fixedAmount?.let { it.toDouble() / 100.0 },
                             autoDay = source.autoDay?.toInt(),
                             requireConfirm = if (source.isFixed == 1L) source.requireConfirm.toInt() else null,
+                            visibility = source.visibility,
                             operationId = queue.openInsertOperationId(source.userId, EntityType.INCOME_SOURCE.value, source.id),
                         )
                     }
@@ -1302,6 +1376,7 @@ class SyncManager(
                             CreateSavingsGoalRequest(
                                 name = goal.name,
                                 targetAmount = goal.targetAmount.toDouble(),
+                                visibility = goal.visibility,
                             ),
                             operationId,
                         )
@@ -1330,6 +1405,7 @@ class SyncManager(
                         name = goal.name,
                         targetAmount = goal.targetAmount.toDouble(),
                         currentAmount = explicitCurrentAmount?.toDouble(),
+                        visibility = goal.visibility,
                     ),
                 operationId = updateOperationId(item, hadServerId = knownServerId != null),
             )
@@ -1423,6 +1499,7 @@ class SyncManager(
                             CreateSavingsGoalRequest(
                                 name = goal.name,
                                 targetAmount = goal.targetAmount.toDouble(),
+                                visibility = goal.visibility,
                             ),
                             queue.openInsertOperationId(goal.userId, EntityType.SAVINGS_GOAL.value, goal.id),
                         )
@@ -1668,6 +1745,9 @@ class SyncManager(
             updatedAt = remote.updatedAt ?: local.updatedAt,
             serverId = remote.id.toString(),
             syncStatus = SyncStatus.SYNCED.value,
+            authorUserId = remote.authorUserId?.toLong() ?: local.authorUserId,
+            authorName = remote.authorName ?: local.authorName,
+            visibility = remote.visibility,
         )
     }
 
@@ -1694,6 +1774,9 @@ class SyncManager(
             updatedAt = remote.updatedAt ?: local.updatedAt,
             serverId = remote.id.toString(),
             syncStatus = SyncStatus.SYNCED.value,
+            authorUserId = remote.authorUserId?.toLong() ?: local.authorUserId,
+            authorName = remote.authorName ?: local.authorName,
+            visibility = remote.visibility,
         )
     }
 
@@ -1718,6 +1801,9 @@ class SyncManager(
             updatedAt = remote.updatedAt ?: local.updatedAt,
             serverId = remote.id.toString(),
             syncStatus = SyncStatus.SYNCED.value,
+            authorUserId = remote.authorUserId?.toLong() ?: local.authorUserId,
+            authorName = remote.authorName ?: local.authorName,
+            visibility = remote.visibility,
         )
     }
 
@@ -1743,6 +1829,9 @@ class SyncManager(
             serverId = remote.id.toString(),
             syncStatus = SyncStatus.SYNCED.value,
             isHidden = local.isHidden,
+            authorUserId = remote.authorUserId?.toLong() ?: local.authorUserId,
+            authorName = remote.authorName ?: local.authorName,
+            visibility = remote.visibility,
         )
     }
 
@@ -1793,6 +1882,9 @@ class SyncManager(
             updatedAt = remote.updatedAt ?: local.updatedAt,
             serverId = remote.id.toString(),
             syncStatus = SyncStatus.SYNCED.value,
+            authorUserId = remote.authorUserId?.toLong() ?: local.authorUserId,
+            authorName = remote.authorName ?: local.authorName,
+            visibility = remote.visibility,
         )
     }
 
@@ -1817,6 +1909,9 @@ class SyncManager(
             updatedAt = remote.updatedAt ?: local.updatedAt,
             serverId = remote.id.toString(),
             syncStatus = SyncStatus.SYNCED.value,
+            authorUserId = remote.authorUserId?.toLong() ?: local.authorUserId,
+            authorName = remote.authorName ?: local.authorName,
+            visibility = remote.visibility,
         )
     }
 

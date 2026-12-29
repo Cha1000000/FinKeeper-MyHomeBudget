@@ -42,8 +42,18 @@ class AnalyticsTrackerTest {
     fun noOpAnalyticsTracker_doesNotThrow() {
         NoOpAnalyticsTracker.logScreen(AnalyticsEvents.Screens.DASHBOARD)
         NoOpAnalyticsTracker.logEvent(AnalyticsEvents.EXPENSE_ADDED)
+        NoOpAnalyticsTracker.logEvent(
+            AnalyticsEvents.PRO_PAYWALL_OPENED,
+            mapOf(AnalyticsEvents.Params.FEATURE to "familyAccess"),
+        )
         NoOpAnalyticsTracker.logError(IllegalStateException("boom"), "test_context")
         NoOpAnalyticsTracker.setUserId(42L)
         NoOpAnalyticsTracker.setUserId(null)
+        NoOpAnalyticsTracker.setProAttributes(
+            isPro = true,
+            isTrial = false,
+            plan = "pro",
+            source = "yookassa",
+        )
     }
 }

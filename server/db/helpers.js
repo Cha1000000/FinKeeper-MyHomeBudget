@@ -1,5 +1,6 @@
 const { db, nowIso } = require('./connection');
 const logger = require('../logger');
+const { getUserEntitlements } = require('../services/entitlementService');
 
 const MAX_BACKUPS = 5;
 // Скрытая категория (is_active = 0): каждое пополнение копилки дублируется в ней расходом,
@@ -146,13 +147,26 @@ function createBackup(userId) {
             planned_overrides,
         });
 
-        db.prepare('INSERT INTO user_backups (user_id, data, created_at) VALUES (?, ?, ?)').run(userId, backupData, nowIso());
+        db.prepare('INSERT INTO user_backups (user_id, data, is_pinned, created_at) VALUES (?, ?, 0, ?)').run(userId, backupData, nowIso());
 
-        const backups = db.prepare('SELECT id FROM user_backups WHERE user_id = ? ORDER BY created_at DESC, id DESC').all(userId);
-        if (backups.length > MAX_BACKUPS) {
-            const toDelete = backups.slice(MAX_BACKUPS).map(b => b.id);
-            const placeholders = toDelete.map(() => '?').join(',');
-            db.prepare(`DELETE FROM user_backups WHERE id IN (${placeholders})`).run(toDelete);
+        const entitlements = getUserEntitlements(userId);
+        const maxBackups = entitlements?.limits?.maxBackups || MAX_BACKUPS;
+        const backups = db.prepare(
+            'SELECT id, is_pinned FROM user_backups WHERE user_id = ? ORDER BY created_at DESC, id DESC'
+        ).all(userId);
+        if (backups.length > maxBackups) {
+            const excessCount = backups.length - maxBackups;
+            // Закреплённые бэкапы (is_pinned = 1) защищены от автоудаления при ротации:
+            // удаляем самые старые незакреплённые снимки
+            const unpinnedFromOldest = backups
+                .filter(b => !b.is_pinned)
+                .reverse()
+                .slice(0, excessCount)
+                .map(b => b.id);
+            if (unpinnedFromOldest.length > 0) {
+                const placeholders = unpinnedFromOldest.map(() => '?').join(',');
+                db.prepare(`DELETE FROM user_backups WHERE id IN (${placeholders})`).run(unpinnedFromOldest);
+            }
         }
         logger.info('backup_created', { userId });
     } catch (e) {
@@ -189,6 +203,7 @@ function buildBackupEntryPayload(row) {
     return {
         id: row.id,
         createdAt: row.created_at,
+        isPinned: Boolean(row.is_pinned),
         sizeBytes: Buffer.byteLength(row.data, 'utf8'),
         summary: buildBackupSummary(backupData),
     };
@@ -196,17 +211,17 @@ function buildBackupEntryPayload(row) {
 
 function listUserBackupEntries(userId) {
     const rows = db.prepare(`
-        SELECT id, data, created_at
+        SELECT id, data, is_pinned, created_at
         FROM user_backups
         WHERE user_id = ?
-        ORDER BY created_at DESC, id DESC
+        ORDER BY is_pinned DESC, created_at DESC, id DESC
     `).all(userId);
     return rows.map(buildBackupEntryPayload);
 }
 
 function getUserBackupRecord(userId, backupId) {
     return db.prepare(`
-        SELECT id, data, created_at
+        SELECT id, data, is_pinned, created_at
         FROM user_backups
         WHERE user_id = ? AND id = ?
         LIMIT 1
@@ -251,10 +266,12 @@ function getPlannedOverridesMap(userId, monthId) {
 // Создаёт реальную запись (expense/income) из шаблона + строку auto_created_records.
 // amount_at_creation = фактически применённая сумма (включая override).
 // При гонке UNIQUE-конфликт auto_created_records пробрасывается наружу.
-function materializePlannedRecord(userId, month, templateType, template, { amount, day }) {
+function materializePlannedRecord(userId, month, templateType, template, { amount, day, authorUserId = null, visibility = null }) {
     const effectiveDay = Math.min(day, daysInMonth(month.year, month.month));
     const dateStr = formatMonthDate(month.year, month.month, effectiveDay);
     const timestamp = nowIso();
+    const resolvedAuthorId = Number(authorUserId || template.author_user_id || userId);
+    const resolvedVisibility = visibility || template.visibility || 'family';
 
     const create = db.transaction(() => {
         let info;
@@ -262,13 +279,13 @@ function materializePlannedRecord(userId, month, templateType, template, { amoun
         if (templateType === 'category') {
             recordType = 'expense';
             info = db.prepare(
-                'INSERT INTO expenses (month_id, category_id, amount, date, comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-            ).run(month.id, template.id, amount, dateStr, 'Регулярный платёж', timestamp, timestamp);
+                'INSERT INTO expenses (month_id, category_id, amount, date, comment, author_user_id, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            ).run(month.id, template.id, amount, dateStr, 'Регулярный платёж', resolvedAuthorId, resolvedVisibility, timestamp, timestamp);
         } else {
             recordType = 'income';
             info = db.prepare(
-                'INSERT INTO incomes (month_id, source, amount, date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-            ).run(month.id, template.name, amount, dateStr, timestamp, timestamp);
+                'INSERT INTO incomes (month_id, source, amount, date, author_user_id, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            ).run(month.id, template.name, amount, dateStr, resolvedAuthorId, resolvedVisibility, timestamp, timestamp);
         }
 
         db.prepare(
@@ -398,6 +415,8 @@ function getPlannedRecords(userId, monthId, now = new Date()) {
                 is_skipped: isSkipped,
                 is_overridden: (override && (override.override_amount !== null || override.override_day !== null)) ? 1 : 0,
                 is_overdue: isOverdue,
+                author_user_id: template.author_user_id || userId,
+                visibility: template.visibility || 'family',
             };
 
             (templateType === 'category' ? result.expenses : result.incomes).push(item);
@@ -468,10 +487,10 @@ function ensureSavingsExpenseCategoryId(userId, timestamp) {
         .run(userId, SAVINGS_EXPENSE_CATEGORY, nextOrder, timestamp, timestamp).lastInsertRowid;
 }
 
-function createSavingsHiddenExpense(userId, { monthId, amount, date, goalName }, timestamp) {
+function createSavingsHiddenExpense(userId, { monthId, amount, date, goalName, authorUserId = null, visibility = 'family' }, timestamp) {
     const categoryId = ensureSavingsExpenseCategoryId(userId, timestamp);
-    return db.prepare('INSERT INTO expenses (month_id, category_id, amount, date, comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(monthId, categoryId, amount, date, savingsExpenseComment(goalName), timestamp, timestamp).lastInsertRowid;
+    return db.prepare('INSERT INTO expenses (month_id, category_id, amount, date, comment, author_user_id, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(monthId, categoryId, amount, date, savingsExpenseComment(goalName), Number(authorUserId || userId), visibility || 'family', timestamp, timestamp).lastInsertRowid;
 }
 
 // Скрытый расход пополнения transaction ({ goal_id, month_id, amount, date }) копилки goalName.
@@ -574,29 +593,29 @@ function restoreBackupSnapshot(userId, backupData) {
         db.prepare('DELETE FROM savings_goals WHERE user_id = ?').run(userId);
         db.prepare('DELETE FROM deleted_records WHERE user_id = ?').run(userId);
 
-        const insertCat = db.prepare('INSERT INTO categories (id, user_id, name, sort_order, is_active, is_fixed, fixed_amount, auto_day, require_confirm, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        (backupData.categories || []).forEach(row => insertCat.run(row.id, userId, row.name, row.sort_order, row.is_active, row.is_fixed ?? 0, row.fixed_amount ?? null, row.auto_day ?? null, row.require_confirm ?? 0, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
+        const insertCat = db.prepare('INSERT INTO categories (id, user_id, author_user_id, visibility, name, sort_order, is_active, is_fixed, fixed_amount, auto_day, require_confirm, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        (backupData.categories || []).forEach(row => insertCat.run(row.id, userId, row.author_user_id ?? userId, row.visibility || 'family', row.name, row.sort_order, row.is_active, row.is_fixed ?? 0, row.fixed_amount ?? null, row.auto_day ?? null, row.require_confirm ?? 0, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
 
-        const insertSource = db.prepare('INSERT INTO income_sources (id, user_id, name, is_active, sort_order, is_fixed, fixed_amount, auto_day, require_confirm, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        (backupData.income_sources || []).forEach(row => insertSource.run(row.id, userId, row.name, row.is_active, row.sort_order ?? 0, row.is_fixed ?? 0, row.fixed_amount ?? null, row.auto_day ?? null, row.require_confirm ?? 0, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
+        const insertSource = db.prepare('INSERT INTO income_sources (id, user_id, author_user_id, visibility, name, is_active, sort_order, is_fixed, fixed_amount, auto_day, require_confirm, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        (backupData.income_sources || []).forEach(row => insertSource.run(row.id, userId, row.author_user_id ?? userId, row.visibility || 'family', row.name, row.is_active, row.sort_order ?? 0, row.is_fixed ?? 0, row.fixed_amount ?? null, row.auto_day ?? null, row.require_confirm ?? 0, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
 
-        const insertGoal = db.prepare('INSERT INTO savings_goals (id, user_id, name, target_amount, current_amount, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-        (backupData.savings_goals || []).forEach(row => insertGoal.run(row.id, userId, row.name, row.target_amount, row.current_amount, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
+        const insertGoal = db.prepare('INSERT INTO savings_goals (id, user_id, author_user_id, visibility, name, target_amount, current_amount, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        (backupData.savings_goals || []).forEach(row => insertGoal.run(row.id, userId, row.author_user_id ?? userId, row.visibility || 'family', row.name, row.target_amount, row.current_amount, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
 
         const insertMonth = db.prepare('INSERT INTO months (id, user_id, year, month, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
         (backupData.months || []).forEach(row => insertMonth.run(row.id, userId, row.year, row.month, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
 
-        const insertIncome = db.prepare('INSERT INTO incomes (id, month_id, source, amount, date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-        (backupData.incomes || []).forEach(row => insertIncome.run(row.id, row.month_id, row.source, row.amount, row.date, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
+        const insertIncome = db.prepare('INSERT INTO incomes (id, month_id, author_user_id, visibility, source, amount, date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        (backupData.incomes || []).forEach(row => insertIncome.run(row.id, row.month_id, row.author_user_id ?? userId, row.visibility || 'family', row.source, row.amount, row.date, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
 
-        const insertExpense = db.prepare('INSERT INTO expenses (id, month_id, category_id, amount, date, comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-        (backupData.expenses || []).forEach(row => insertExpense.run(row.id, row.month_id, row.category_id, row.amount, row.date, row.comment, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
+        const insertExpense = db.prepare('INSERT INTO expenses (id, month_id, author_user_id, visibility, category_id, amount, date, comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        (backupData.expenses || []).forEach(row => insertExpense.run(row.id, row.month_id, row.author_user_id ?? userId, row.visibility || 'family', row.category_id, row.amount, row.date, row.comment, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
 
         const insertBudget = db.prepare('INSERT INTO budgets (id, month_id, category_id, limit_amount, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
         (backupData.budgets || []).forEach(row => insertBudget.run(row.id, row.month_id, row.category_id, row.limit_amount, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
 
-        const insertTrans = db.prepare('INSERT INTO savings_transactions (id, goal_id, amount, date, month_id, is_adjustment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-        (backupData.savings_transactions || []).forEach(row => insertTrans.run(row.id, row.goal_id, row.amount, row.date, row.month_id, row.is_adjustment || 0, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
+        const insertTrans = db.prepare('INSERT INTO savings_transactions (id, goal_id, author_user_id, visibility, amount, date, month_id, is_adjustment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        (backupData.savings_transactions || []).forEach(row => insertTrans.run(row.id, row.goal_id, row.author_user_id ?? userId, row.visibility || 'family', row.amount, row.date, row.month_id, row.is_adjustment || 0, row.created_at || row.updated_at || nowIso(), row.updated_at || row.created_at || nowIso()));
 
         const insertAutoCreated = db.prepare('INSERT INTO auto_created_records (id, user_id, template_type, template_id, month_id, created_record_id, created_record_type, amount_at_creation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
         (backupData.auto_created_records || []).forEach(row => insertAutoCreated.run(row.id, userId, row.template_type, row.template_id, row.month_id, row.created_record_id, row.created_record_type, row.amount_at_creation, row.created_at || nowIso()));

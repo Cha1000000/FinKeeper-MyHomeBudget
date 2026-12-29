@@ -75,6 +75,27 @@ const passwordRecoveryConfirmRateLimiter = createRateLimiter({
     windowMs: config.rateLimitWindowMs,
 });
 
+const promoRedeemRateLimiter = createRateLimiter({
+    scope: 'promo_redeem',
+    max: 10,
+    windowMs: config.rateLimitWindowMs,
+    message: 'Слишком много попыток ввода промокода. Попробуйте позже.',
+});
+
+const familyJoinRateLimiter = createRateLimiter({
+    scope: 'family_join',
+    max: 15,
+    windowMs: config.rateLimitWindowMs,
+    message: 'Слишком много попыток ввода кода приглашения. Попробуйте позже.',
+});
+
+const billingCreatePaymentRateLimiter = createRateLimiter({
+    scope: 'billing_create_payment',
+    max: 20,
+    windowMs: config.rateLimitWindowMs,
+    message: 'Слишком много попыток создания платежа. Попробуйте через несколько минут.',
+});
+
 // Periodic cleanup of expired rate-limit buckets to prevent memory leaks
 setInterval(() => {
     const now = Date.now();
@@ -95,4 +116,7 @@ module.exports = {
     emailVerificationRateLimiter,
     passwordRecoveryRequestRateLimiter,
     passwordRecoveryConfirmRateLimiter,
+    promoRedeemRateLimiter,
+    familyJoinRateLimiter,
+    billingCreatePaymentRateLimiter,
 };
