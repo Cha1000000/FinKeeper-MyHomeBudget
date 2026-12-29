@@ -28,7 +28,7 @@ FinKeeper24 is a cross-platform personal and family finance tracker (Russian UI,
 - Up to 5 automatic server backups and manual restore
 - Zero ads and no bank account credentials required
 
-## Platforms (v2.3.0)
+## Platforms (v2.4.0)
 - Web: React SPA at https://app.finkeeper24.ru/
 - Android: Kotlin Multiplatform + Compose app via RuStore
 - Desktop: Native installers for Windows (.msi), macOS (.dmg, .pkg), Linux (.deb, .rpm, AUR `finkeeper24-bin`) with bundled JRE 17
