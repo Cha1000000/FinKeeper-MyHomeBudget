@@ -25,6 +25,7 @@ import PageState from '../components/PageState';
 import StatusBanner from '../components/StatusBanner';
 import FamilySettingsSection from '../components/FamilySettingsSection';
 import { ProBackupVaultIcon, ProCrownIcon, ProDevicesIcon, ProLockIcon, ProPinIcon } from '../components/ProIcons';
+import { reconcilePendingPayments, reportPaidConversionOnce } from '../utils/metrika';
 
 const BACKUP_RESTORE_CONFIRMATION_TEXT = 'ВОССТАНОВИТЬ';
 
@@ -137,7 +138,9 @@ const Settings: React.FC = () => {
     const loadPayments = useCallback(async () => {
         try {
             const { data } = await getBillingPayments();
-            setPayments(data.payments || []);
+            const list = data.payments || [];
+            setPayments(list);
+            reconcilePendingPayments(list);
         } catch (error) {
             console.error('Failed to load billing payments:', error);
         }
@@ -183,6 +186,7 @@ const Settings: React.FC = () => {
                 updateUser({ entitlements: data.entitlements });
                 void loadPayments();
                 if (data.payment.status === 'succeeded') {
+                    reportPaidConversionOnce(data.payment);
                     setStatusMessage({
                         type: 'success',
                         text: `Оплата тарифа «${data.payment.planTitle}» прошла успешно! Семейный PRO активен.`,

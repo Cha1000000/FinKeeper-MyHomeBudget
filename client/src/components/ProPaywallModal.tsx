@@ -8,6 +8,7 @@ import {
 } from '../api';
 import type { BillingPlan } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { markPendingPayment, trackMetrikaGoal } from '../utils/metrika';
 import {
     ProBackupVaultIcon,
     ProBurnFlameIcon,
@@ -87,6 +88,7 @@ const ProPaywallModal: React.FC = () => {
         try {
             const { data } = await startFreeTrial();
             updateUser({ entitlements: data.entitlements });
+            trackMetrikaGoal('pro_trial_started');
             setSuccessMessage('Пробный период Семейный PRO на 14 дней активирован!');
             setTimeout(() => {
                 setSuccessMessage(null);
@@ -113,6 +115,9 @@ const ProPaywallModal: React.FC = () => {
                 returnUrl,
             });
             if (data.confirmationUrl) {
+                if (data.paymentId) {
+                    markPendingPayment(data.paymentId);
+                }
                 window.location.assign(data.confirmationUrl);
             } else {
                 setErrorMessage('Платёжный шлюз не вернул ссылку для оплаты.');

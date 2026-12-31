@@ -48,6 +48,9 @@ app.disable('x-powered-by');
 app.use(helmet({
     contentSecurityPolicy: {
         directives: {
+            scriptSrc: ["'self'", 'https://mc.yandex.ru', 'https://mc.yandex.com'],
+            connectSrc: ["'self'", 'ws:', 'wss:', 'https://mc.yandex.ru', 'https://mc.yandex.com'],
+            imgSrc: ["'self'", 'data:', 'https://mc.yandex.ru', 'https://mc.yandex.com'],
             upgradeInsecureRequests: null,
             reportUri: '/api/csp-report',
         },

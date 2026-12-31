@@ -1,6 +1,6 @@
 (function () {
   var STORAGE_KEY = 'fk_utm_v1';
-  var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+  var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'yclid'];
   var ALLOWED_HOSTS = {
     'finkeeper24.ru': true,
     'www.finkeeper24.ru': true,

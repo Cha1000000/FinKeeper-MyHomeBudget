@@ -14,6 +14,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import PageState from './components/PageState';
 import { captureUtmFromSearch, stripUtmFromSearch } from './utils/utm';
+import { initMetrikaForConversions } from './utils/metrika';
 
 interface ErrorBoundaryState {
     hasError: boolean;
@@ -89,6 +90,10 @@ const RequireAuth: React.FC<{ children: React.ReactElement }> = ({ children }) =
 
 const AppRoutes: React.FC = () => {
     const location = useLocation();
+
+    React.useEffect(() => {
+        initMetrikaForConversions();
+    }, []);
 
     React.useEffect(() => {
         if (location.search) {
