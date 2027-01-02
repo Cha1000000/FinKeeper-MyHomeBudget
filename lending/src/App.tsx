@@ -543,7 +543,7 @@ export default function App() {
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-base opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-base"></span>
                 </span>
-                v2.4.0 • WEB • ANDROID • DESKTOP
+                v2.4.1 • WEB • ANDROID • DESKTOP
               </div>
               
               <motion.h1 variants={fadeUpVariants} className="font-display text-4xl sm:text-5xl md:text-5xl lg:text-6xl xl:text-[64px] font-extrabold leading-[1.08] mb-5 md:mb-6 tracking-[-0.03em] text-white">
