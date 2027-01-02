@@ -105,7 +105,34 @@ function buildNativeSocialAuthCompletionHtml({ success, provider, errorCode = nu
 </html>`;
 }
 
-function sendNativeSocialAuthCompletionPage(res, { success, provider, errorCode = null, statusCode = 200 }) {
+function isAllowedNativeRedirectUri(value) {
+    if (typeof value !== 'string') return false;
+    const trimmed = value.trim();
+    if (!trimmed) return false;
+    try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol === 'finkeeper24:' && parsed.hostname === 'auth';
+    } catch {
+        return false;
+    }
+}
+
+function buildNativeSocialRedirectUrl(redirectUri, { success, provider, errorCode = null }) {
+    if (!isAllowedNativeRedirectUri(redirectUri)) return '';
+    const url = new URL(redirectUri.trim());
+    url.searchParams.set('provider', provider);
+    url.searchParams.set('status', success ? 'completed' : 'error');
+    if (errorCode) {
+        url.searchParams.set('error', errorCode);
+    }
+    return url.toString();
+}
+
+function sendNativeSocialAuthCompletionPage(res, { success, provider, errorCode = null, statusCode = 200, redirectUri = null }) {
+    const deepLinkUrl = buildNativeSocialRedirectUrl(redirectUri, { success, provider, errorCode });
+    if (deepLinkUrl) {
+        return res.redirect(302, deepLinkUrl);
+    }
     return res.status(statusCode).type('html').send(buildNativeSocialAuthCompletionHtml({ success, provider, errorCode }));
 }
 

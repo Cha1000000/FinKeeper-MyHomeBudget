@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import ru.homebudget.finkeeper.BuildConfig
 import ru.homebudget.finkeeper.data.model.Entitlements
 import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
+import ru.homebudget.finkeeper.data.model.PendingSocialAuthAttempt
 import ru.homebudget.finkeeper.ui.UiScale
 
 enum class AuthSessionEvent {
@@ -205,6 +206,27 @@ class TokenStorage(
         }
     }
 
+    fun savePendingSocialAuth(attempt: PendingSocialAuthAttempt) {
+        try {
+            val encoded = entitlementsJson.encodeToString(attempt)
+            settings.putString(KEY_PENDING_SOCIAL_AUTH, encoded)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadPendingSocialAuth(): PendingSocialAuthAttempt? {
+        val raw = settings.getStringOrNull(KEY_PENDING_SOCIAL_AUTH) ?: return null
+        return try {
+            entitlementsJson.decodeFromString<PendingSocialAuthAttempt>(raw)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun clearPendingSocialAuth() {
+        settings.remove(KEY_PENDING_SOCIAL_AUTH)
+    }
+
     fun clear(authEvent: AuthSessionEvent? = null) {
         val prevUserId = userId
         secureTokenStorage.clear()
@@ -213,6 +235,7 @@ class TokenStorage(
         settings.remove(KEY_USERNAME)
         settings.remove(KEY_EMAIL)
         settings.remove(KEY_CUMULATIVE)
+        settings.remove(KEY_PENDING_SOCIAL_AUTH)
         if (prevUserId > 0L) {
             settings.remove("$KEY_ENTITLEMENTS_PREFIX$prevUserId")
             settings.remove("$KEY_FAMILY_PREFIX$prevUserId")
@@ -231,6 +254,7 @@ class TokenStorage(
         private const val KEY_CUMULATIVE = "cumulative_balance"
         private const val KEY_ENTITLEMENTS_PREFIX = "user_entitlements_"
         private const val KEY_FAMILY_PREFIX = "user_family_"
+        private const val KEY_PENDING_SOCIAL_AUTH = "pending_social_auth"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_UI_SCALE = "ui_scale"

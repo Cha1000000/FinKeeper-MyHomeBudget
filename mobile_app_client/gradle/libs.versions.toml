@@ -15,6 +15,7 @@ sqldelight = "2.4.0"
 jetbrains-lifecycle = "2.11.0"
 androidx-lifecycle = "2.11.0"
 androidx-activity = "1.13.0"
+androidx-browser = "1.8.0"
 androidx-security-crypto = "1.1.0"
 androidx-compose-ui-tooling-preview = "1.12.1"
 reorderable = "3.1.0"
@@ -71,6 +72,7 @@ androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-ru
 
 # AndroidX
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "androidx-browser" }
 androidx-security-crypto = { module = "androidx.security:security-crypto-ktx", version.ref = "androidx-security-crypto" }
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "androidx-compose-ui-tooling-preview" }
 

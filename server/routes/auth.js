@@ -62,7 +62,10 @@ const {
 } = require('../services/socialAuthService');
 
 const { 
-    authRateLimiter, 
+    authRateLimiter,
+    loginRateLimiter,
+    socialAuthStartRateLimiter,
+    socialAuthExchangeRateLimiter,
     passwordRateLimiter, 
     passwordRecoveryRequestRateLimiter, 
     passwordRecoveryConfirmRateLimiter 
@@ -117,7 +120,7 @@ router.post('/register', authRateLimiter, (req, res) => {
     }
 });
 
-router.post('/login', authRateLimiter, (req, res) => {
+router.post('/login', loginRateLimiter, (req, res) => {
     const { username, password, rememberMe, details } = validateAuthPayload(req.body);
     if (details.length > 0) return sendValidationError(res, details);
 
@@ -172,7 +175,7 @@ router.get('/social/providers', (req, res) => {
     });
 });
 
-router.post('/oauth/:provider/native/start', authRateLimiter, (req, res) => {
+router.post('/oauth/:provider/native/start', socialAuthStartRateLimiter, (req, res) => {
     const providerId = normalizeInputString(req.params.provider).toLowerCase();
     const providerConfig = getSocialProviderConfig(providerId);
     if (!providerConfig) {
@@ -351,6 +354,8 @@ router.get('/oauth/:provider/callback', async (req, res) => {
     const statePayload = isNativeClient ? decodedStatePayload : readOAuthStatePayloadFromRequest(req);
     clearOAuthStateCookie(res);
 
+    const nativeRedirectUri = nativeAttempt?.redirect_uri || decodedStatePayload?.redirectUri || null;
+
     if (!statePayload || statePayload.provider !== providerId) {
         if (nativeAttempt) {
             completeNativeSocialLoginAttemptError(nativeAttempt.id, { errorCode: 'invalid_oauth_state' });
@@ -359,6 +364,7 @@ router.get('/oauth/:provider/callback', async (req, res) => {
                 provider: providerId,
                 errorCode: 'invalid_oauth_state',
                 statusCode: 400,
+                redirectUri: nativeRedirectUri,
             });
         }
         return redirectSocialAuthResult(res, providerId, {
@@ -378,6 +384,7 @@ router.get('/oauth/:provider/callback', async (req, res) => {
                 provider: providerId,
                 errorCode: oauthError,
                 statusCode: 400,
+                redirectUri: nativeRedirectUri,
             });
         }
         return redirectSocialAuthResult(res, providerId, {
@@ -398,6 +405,7 @@ router.get('/oauth/:provider/callback', async (req, res) => {
                 provider: providerId,
                 errorCode: `${providerId}_authorization_code_missing`,
                 statusCode: 400,
+                redirectUri: nativeRedirectUri,
             });
         }
         return redirectSocialAuthResult(res, providerId, {
@@ -462,6 +470,7 @@ router.get('/oauth/:provider/callback', async (req, res) => {
             return sendNativeSocialAuthCompletionPage(res, {
                 success: true,
                 provider: providerId,
+                redirectUri: nativeRedirectUri,
             });
         }
 
@@ -485,6 +494,7 @@ router.get('/oauth/:provider/callback', async (req, res) => {
                 provider: providerId,
                 errorCode: `${providerId}_auth_failed`,
                 statusCode: 500,
+                redirectUri: nativeRedirectUri,
             });
         }
 
@@ -495,7 +505,7 @@ router.get('/oauth/:provider/callback', async (req, res) => {
     }
 });
 
-router.post('/oauth/exchange', authRateLimiter, (req, res) => {
+router.post('/oauth/exchange', socialAuthExchangeRateLimiter, (req, res) => {
     const { code, rememberMe, details } = validateSocialAuthExchangePayload(req.body);
     if (details.length > 0) return sendValidationError(res, details);
 

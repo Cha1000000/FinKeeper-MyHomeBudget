@@ -68,6 +68,7 @@ fun LoginScreen(
     onLogin: (String, String) -> Unit,
     onRegister: (String, String) -> Unit,
     onLoginWithSocial: (String) -> Unit,
+    onCancelSocialLogin: () -> Unit = {},
     onRequestPasswordRecovery: (String) -> Unit,
     onConfirmPasswordRecovery: (String, String, () -> Unit) -> Unit,
     onClearError: () -> Unit,
@@ -377,13 +378,26 @@ fun LoginScreen(
                             baseColor = MaterialTheme.colorScheme.primaryContainer,
                             highlightColor = MaterialTheme.colorScheme.primary,
                         ) {
-                            Text(
-                                text = state.infoMessage ?: "",
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(16.dp),
-                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = state.infoMessage ?: "",
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textAlign = TextAlign.Center,
+                                )
+                                if (state.socialLoginProvider != null) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    TextButton(onClick = onCancelSocialLogin) {
+                                        Text(
+                                            text = Strings.CANCEL,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 

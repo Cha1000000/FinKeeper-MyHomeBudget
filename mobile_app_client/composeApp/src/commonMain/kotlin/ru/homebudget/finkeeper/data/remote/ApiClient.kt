@@ -286,10 +286,11 @@ class ApiClient(
     suspend fun startNativeSocialAuth(
         provider: String,
         clientType: String,
+        redirectUri: String? = null,
     ): NativeSocialAuthStartResponse {
         val response =
             client.post("$baseUrl/auth/oauth/$provider/native/start") {
-                setBody(NativeSocialAuthStartRequest(clientType = clientType))
+                setBody(NativeSocialAuthStartRequest(clientType = clientType, redirectUri = redirectUri))
             }
         checkResponse(response)
         return response.body()
@@ -1087,15 +1088,23 @@ class ApiClient(
                 } catch (_: Exception) {
                     null
                 }
-            throw ApiException(
-                statusCode = response.status.value,
-                message =
-                    errorResponse?.error
+            val rawErrorMessage = errorResponse?.error?.trim()?.takeIf { it.isNotEmpty() }
+            val resolvedMessage =
+                if (response.status.value == 429 &&
+                    (rawErrorMessage == null || rawErrorMessage.startsWith("Too many requests", ignoreCase = true))
+                ) {
+                    Strings.TOO_MANY_REQUESTS
+                } else {
+                    rawErrorMessage
                         ?: Strings.HTTP_ERROR
                             .replace(
                                 "%1\$d",
                                 response.status.value.toString(),
-                            ).replace("%2\$s", response.status.description),
+                            ).replace("%2\$s", response.status.description)
+                }
+            throw ApiException(
+                statusCode = response.status.value,
+                message = resolvedMessage,
                 code = errorResponse?.code,
                 originalResponse = errorResponse?.originalResponse,
             )

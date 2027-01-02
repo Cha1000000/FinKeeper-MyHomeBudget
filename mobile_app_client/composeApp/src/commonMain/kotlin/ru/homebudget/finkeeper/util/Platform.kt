@@ -17,3 +17,7 @@ expect fun AppLogoIcon(modifier: Modifier = Modifier)
 /** Настраивает цвета иконок системного статус-бара и панели навигации (Android) */
 @Composable
 expect fun ConfigureSystemBars(isDark: Boolean)
+
+/** Вызывает [onResume] при возврате приложения на передний план. */
+@Composable
+expect fun ObserveAppResume(onResume: () -> Unit)

@@ -477,6 +477,7 @@ data class SocialProvidersResponse(
 @Serializable
 data class NativeSocialAuthStartRequest(
     @SerialName("clientType") val clientType: String,
+    @SerialName("redirectUri") val redirectUri: String? = null,
 )
 
 @Serializable
@@ -499,6 +500,14 @@ data class NativeSocialAuthStatusResponse(
     @SerialName("errorDescription") val errorDescription: String? = null,
     @SerialName("expiresAt") val expiresAt: String,
     @SerialName("completedAt") val completedAt: String? = null,
+)
+
+@Serializable
+data class PendingSocialAuthAttempt(
+    val provider: String,
+    val attemptToken: String,
+    val expiresAt: String,
+    val pollIntervalMs: Int = 1500,
 )
 
 @Serializable

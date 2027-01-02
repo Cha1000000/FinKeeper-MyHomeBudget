@@ -8,11 +8,19 @@ import com.microsoft.credentialstorage.model.StoredTokenType
 import java.util.prefs.Preferences
 
 class DesktopSecureTokenStorage : SecureTokenStorage {
-    private val tokenStore: SecretStore<StoredToken>? = try {
-        StorageProvider.getTokenStorage(true, SecureOption.REQUIRED)
-    } catch (_: Exception) {
-        null
-    }
+    // В песочнице FINKEEPER_USER_HOME не трогаем системный keyring, чтобы dev-запуск не читал и не сбрасывал реальную сессию
+    private val isSandboxHome = !System.getenv("FINKEEPER_USER_HOME").isNullOrBlank()
+
+    private val tokenStore: SecretStore<StoredToken>? =
+        if (isSandboxHome) {
+            null
+        } else {
+            try {
+                StorageProvider.getTokenStorage(true, SecureOption.REQUIRED)
+            } catch (_: Exception) {
+                null
+            }
+        }
 
     private val fallbackPrefs: Preferences? =
         if (tokenStore == null) Preferences.userNodeForPackage(DesktopSecureTokenStorage::class.java) else null

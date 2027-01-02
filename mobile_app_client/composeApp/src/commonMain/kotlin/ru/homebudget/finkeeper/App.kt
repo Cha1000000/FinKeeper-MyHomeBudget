@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.Density
 import ru.homebudget.finkeeper.ui.UiScale
 import ru.homebudget.finkeeper.util.DraggableArea
 import ru.homebudget.finkeeper.util.LocalWindowControls
+import ru.homebudget.finkeeper.util.ObserveAppResume
 import ru.homebudget.finkeeper.util.detectSystemUiScale
 import ru.homebudget.finkeeper.util.isDesktop
 import ru.homebudget.finkeeper.ui.navigation.DesktopWindowControls
@@ -49,6 +50,10 @@ fun App() {
         val authViewModel = koinInject<AuthViewModel>()
         val authState by authViewModel.state.collectAsState()
 
+        ObserveAppResume {
+            authViewModel.onAppResumed()
+        }
+
         var isSplashTimeFinished by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             delay(2000)
@@ -67,6 +72,7 @@ fun App() {
                         onLogin = { u, p -> authViewModel.login(u, p) },
                         onRegister = { u, p -> authViewModel.register(u, p) },
                         onLoginWithSocial = { provider -> authViewModel.loginWithSocial(provider) },
+                        onCancelSocialLogin = { authViewModel.cancelSocialLogin() },
                         onRequestPasswordRecovery = { email -> authViewModel.requestPasswordRecovery(email) },
                         onConfirmPasswordRecovery = { token, newPassword, onSuccess ->
                             authViewModel.confirmPasswordRecovery(token, newPassword, onSuccess)

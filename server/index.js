@@ -44,6 +44,9 @@ if (isProduction && allowedOrigins.length === 0) {
 
 const app = express();
 
+// Сервер работает за reverse proxy (nginx): без trust proxy req.ip всегда 127.0.0.1
+// и все пользователи делят один бакет rate limiter'а.
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(helmet({
     contentSecurityPolicy: {

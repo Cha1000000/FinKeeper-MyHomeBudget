@@ -56,3 +56,8 @@ actual fun AppLogoIcon(modifier: Modifier) {
 actual fun ConfigureSystemBars(isDark: Boolean) {
     // Not used on desktop
 }
+
+@Composable
+actual fun ObserveAppResume(onResume: () -> Unit) {
+    // На десктопе фоновая сеть при открытии браузера не блокируется
+}

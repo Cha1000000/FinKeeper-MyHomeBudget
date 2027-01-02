@@ -2,13 +2,19 @@ package ru.homebudget.finkeeper.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
+import kotlin.time.Instant
 import ru.homebudget.finkeeper.data.analytics.AnalyticsEvents
 import ru.homebudget.finkeeper.data.analytics.AnalyticsTracker
 import ru.homebudget.finkeeper.data.analytics.NoOpAnalyticsTracker
@@ -18,6 +24,7 @@ import ru.homebudget.finkeeper.data.model.BillingPlan
 import ru.homebudget.finkeeper.data.model.DebugTokenPreview
 import ru.homebudget.finkeeper.data.model.Entitlements
 import ru.homebudget.finkeeper.data.model.FamilyStatusResponse
+import ru.homebudget.finkeeper.data.model.PendingSocialAuthAttempt
 import ru.homebudget.finkeeper.data.model.SocialProvider
 import ru.homebudget.finkeeper.data.model.User
 import ru.homebudget.finkeeper.data.remote.AuthSessionEvent
@@ -62,11 +69,18 @@ class AuthViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow(AuthState())
     val state: StateFlow<AuthState> = _state.asStateFlow()
+    private var socialLoginJob: Job? = null
+    private val appResumedEvents =
+        MutableSharedFlow<Unit>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
 
     init {
         observeAuthEvents()
         checkAuth()
         loadSocialProviders()
+        resumePendingSocialLoginIfNeeded()
     }
 
     private fun updateLoggedOutState(infoMessage: String? = null) {
@@ -126,6 +140,7 @@ class AuthViewModel(
     }
 
     private fun persistAuthData(authData: AuthData) {
+        tokenStorage.clearPendingSocialAuth()
         tokenStorage.accessToken = authData.accessToken
         tokenStorage.refreshToken = authData.refreshToken
         tokenStorage.userId = authData.user.id.toLong()
@@ -287,13 +302,208 @@ class AuthViewModel(
         }
     }
 
+    private fun resolveSocialAuthDeadlineMillis(expiresAt: String): Long {
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val fallbackDeadline = nowMillis + DEFAULT_SOCIAL_AUTH_TTL_MILLIS
+        return try {
+            Instant.parse(expiresAt).toEpochMilliseconds()
+        } catch (_: Exception) {
+            fallbackDeadline
+        }
+    }
+
+    private fun stopPendingSocialLogin(clearUi: Boolean = false) {
+        socialLoginJob?.cancel()
+        socialLoginJob = null
+        tokenStorage.clearPendingSocialAuth()
+        if (clearUi && _state.value.socialLoginProvider != null) {
+            _state.value =
+                _state.value.copy(
+                    socialLoginProvider = null,
+                    infoMessage = null,
+                )
+        }
+    }
+
+    private fun resumePendingSocialLoginIfNeeded() {
+        if (tokenStorage.accessToken != null || tokenStorage.refreshToken != null || _state.value.isAuthenticated) {
+            tokenStorage.clearPendingSocialAuth()
+            return
+        }
+        if (socialLoginJob?.isActive == true) return
+        val pending = tokenStorage.loadPendingSocialAuth() ?: return
+        val deadlineMillis = resolveSocialAuthDeadlineMillis(pending.expiresAt)
+        if (Clock.System.now().toEpochMilliseconds() >= deadlineMillis) {
+            tokenStorage.clearPendingSocialAuth()
+            return
+        }
+        _state.value =
+            _state.value.copy(
+                isLoading = false,
+                error = null,
+                infoMessage = Strings.SOCIAL_LOGIN_IN_PROGRESS,
+                socialLoginProvider = pending.provider,
+            )
+        socialLoginJob =
+            viewModelScope.launch {
+                pollSocialLoginAttempt(pending, checkImmediately = true)
+            }
+    }
+
+    fun onAppResumed() {
+        appResumedEvents.tryEmit(Unit)
+        if (!_state.value.isAuthenticated && socialLoginJob?.isActive != true) {
+            resumePendingSocialLoginIfNeeded()
+        }
+    }
+
+    fun cancelSocialLogin() {
+        stopPendingSocialLogin(clearUi = true)
+        _state.value = _state.value.copy(error = null)
+    }
+
+    private suspend fun pollSocialLoginAttempt(
+        attempt: PendingSocialAuthAttempt,
+        checkImmediately: Boolean,
+    ) {
+        val basePollMs = attempt.pollIntervalMs.toLong().coerceAtLeast(750L)
+        val deadlineMillis = resolveSocialAuthDeadlineMillis(attempt.expiresAt)
+        var consecutiveNetworkErrors = 0
+        var firstIteration = true
+
+        try {
+            while (Clock.System.now().toEpochMilliseconds() < deadlineMillis) {
+                val shouldWait = !(firstIteration && checkImmediately)
+                firstIteration = false
+                if (shouldWait) {
+                    val waitMs =
+                        if (consecutiveNetworkErrors == 0) {
+                            basePollMs
+                        } else {
+                            // На Android 15/16 ОС блокирует сеть фоновому процессу (APP_BACKGROUND) через ~5 с после ухода в браузер:
+                            // не прерываем попытку входа, мягко реже опрашиваем в фоне и мгновенно просыпаемся по ON_RESUME.
+                            (basePollMs * (1L shl (consecutiveNetworkErrors - 1).coerceAtMost(2)))
+                                .coerceAtMost(MAX_SOCIAL_POLL_BACKOFF_MILLIS)
+                        }
+                    val wokenByResume =
+                        withTimeoutOrNull(waitMs) {
+                            appResumedEvents.first()
+                            true
+                        } == true
+                    if (wokenByResume) {
+                        consecutiveNetworkErrors = 0
+                    }
+                }
+
+                if (Clock.System.now().toEpochMilliseconds() >= deadlineMillis) {
+                    break
+                }
+
+                val status =
+                    try {
+                        apiClient.getNativeSocialAuthStatus(attempt.attemptToken)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: ApiException) {
+                        if (e.isConnectivityFailure()) {
+                            consecutiveNetworkErrors += 1
+                            continue
+                        }
+                        throw e
+                    } catch (e: Exception) {
+                        if (e.isConnectivityFailure()) {
+                            consecutiveNetworkErrors += 1
+                            continue
+                        }
+                        throw e
+                    }
+
+                consecutiveNetworkErrors = 0
+
+                when (status.status.lowercase()) {
+                    "completed" -> {
+                        val code = status.code?.trim().orEmpty()
+                        if (code.isBlank()) {
+                            throw ApiException(400, Strings.SOCIAL_LOGIN_TIMEOUT)
+                        }
+                        val authData = apiClient.exchangeSocialAuthCode(code)
+                        persistAuthData(authData)
+                        analyticsTracker.logEvent(
+                            AnalyticsEvents.AUTH_SOCIAL_SUCCESS,
+                            mapOf(AnalyticsEvents.Params.PROVIDER to attempt.provider),
+                        )
+                        _state.value =
+                            _state.value.copy(
+                                user = authData.user,
+                                entitlements = resolveUserEntitlements(authData.user, isOffline = false),
+                                family = resolveUserFamily(authData.user),
+                                isLoading = false,
+                                isAuthenticated = true,
+                                error = null,
+                                infoMessage = null,
+                                socialLoginProvider = null,
+                            )
+                        return
+                    }
+                    "error" -> {
+                        throw ApiException(
+                            400,
+                            status.errorDescription ?: status.error ?: Strings.SOCIAL_LOGIN_TIMEOUT,
+                        )
+                    }
+                }
+            }
+
+            throw ApiException(408, Strings.SOCIAL_LOGIN_TIMEOUT)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: ApiException) {
+            tokenStorage.clearPendingSocialAuth()
+            analyticsTracker.logEvent(
+                AnalyticsEvents.AUTH_SOCIAL_FAILED,
+                mapOf(
+                    AnalyticsEvents.Params.PROVIDER to attempt.provider,
+                    AnalyticsEvents.Params.REASON to "http_${e.statusCode}",
+                ),
+            )
+            _state.value =
+                _state.value.copy(
+                    isLoading = false,
+                    socialLoginProvider = null,
+                    error = e.message,
+                    infoMessage = null,
+                )
+        } catch (e: Exception) {
+            tokenStorage.clearPendingSocialAuth()
+            analyticsTracker.logEvent(
+                AnalyticsEvents.AUTH_SOCIAL_FAILED,
+                mapOf(
+                    AnalyticsEvents.Params.PROVIDER to attempt.provider,
+                    AnalyticsEvents.Params.REASON to "network",
+                ),
+            )
+            analyticsTracker.logError(e, "auth_social_${attempt.provider}")
+            _state.value =
+                _state.value.copy(
+                    isLoading = false,
+                    socialLoginProvider = null,
+                    error = Strings.CONNECTION_ERROR,
+                    infoMessage = null,
+                )
+        }
+    }
+
     private suspend fun completeSocialLogin(provider: String) {
         val startResponse =
             withRetry(config = RetryConfig(maxAttempts = 2)) {
-                apiClient.startNativeSocialAuth(provider, socialAuthLauncher.clientType)
+                apiClient.startNativeSocialAuth(
+                    provider = provider,
+                    clientType = socialAuthLauncher.clientType,
+                    redirectUri = socialAuthLauncher.redirectUri,
+                )
             }
 
-        if (!socialAuthLauncher.open(startResponse.authorizeUrl)) {
+        if (!socialAuthLauncher.openAuth(startResponse.authorizeUrl)) {
             _state.value =
                 _state.value.copy(
                     isLoading = false,
@@ -304,6 +514,15 @@ class AuthViewModel(
             return
         }
 
+        val attempt =
+            PendingSocialAuthAttempt(
+                provider = provider,
+                attemptToken = startResponse.attemptToken,
+                expiresAt = startResponse.expiresAt,
+                pollIntervalMs = startResponse.pollIntervalMs,
+            )
+        tokenStorage.savePendingSocialAuth(attempt)
+
         _state.value =
             _state.value.copy(
                 isLoading = false,
@@ -312,44 +531,7 @@ class AuthViewModel(
                 socialLoginProvider = provider,
             )
 
-        repeat(120) {
-            delay(startResponse.pollIntervalMs.toLong().coerceAtLeast(750L))
-            val status = apiClient.getNativeSocialAuthStatus(startResponse.attemptToken)
-            when (status.status.lowercase()) {
-                "completed" -> {
-                    val code = status.code?.trim().orEmpty()
-                    if (code.isBlank()) {
-                        throw ApiException(400, Strings.SOCIAL_LOGIN_TIMEOUT)
-                    }
-                    val authData = apiClient.exchangeSocialAuthCode(code)
-                    analyticsTracker.setUserId(authData.user.id.toLong())
-                    analyticsTracker.logEvent(
-                        AnalyticsEvents.AUTH_SOCIAL_SUCCESS,
-                        mapOf(AnalyticsEvents.Params.PROVIDER to provider),
-                    )
-                    _state.value =
-                        _state.value.copy(
-                            user = authData.user,
-                            entitlements = resolveUserEntitlements(authData.user, isOffline = false),
-                            family = resolveUserFamily(authData.user),
-                            isLoading = false,
-                            isAuthenticated = true,
-                            error = null,
-                            infoMessage = null,
-                            socialLoginProvider = null,
-                        )
-                    return
-                }
-                "error" -> {
-                    throw ApiException(
-                        400,
-                        status.errorDescription ?: status.error ?: Strings.SOCIAL_LOGIN_TIMEOUT,
-                    )
-                }
-            }
-        }
-
-        throw ApiException(408, Strings.SOCIAL_LOGIN_TIMEOUT)
+        pollSocialLoginAttempt(attempt, checkImmediately = false)
     }
 
     private fun validateCredentials(username: String, password: String): String? {
@@ -366,6 +548,7 @@ class AuthViewModel(
     }
 
     fun login(username: String, password: String) {
+        stopPendingSocialLogin()
         val trimmedUsername = username.trim()
         val validationError = validateCredentials(trimmedUsername, password)
         if (validationError != null) {
@@ -432,6 +615,7 @@ class AuthViewModel(
     }
 
     fun register(username: String, password: String) {
+        stopPendingSocialLogin()
         val trimmedUsername = username.trim()
         val validationError = validateCredentials(trimmedUsername, password)
         if (validationError != null) {
@@ -498,58 +682,65 @@ class AuthViewModel(
     }
 
     fun loginWithSocial(provider: String) {
+        stopPendingSocialLogin()
         analyticsTracker.logEvent(
             AnalyticsEvents.AUTH_SOCIAL_START,
             mapOf(AnalyticsEvents.Params.PROVIDER to provider),
         )
         _state.value =
             _state.value.copy(
-                isLoading = true,
+                isLoading = false,
                 error = null,
                 infoMessage = null,
                 recoveryDebugToken = null,
                 socialLoginProvider = provider,
             )
 
-        viewModelScope.launch {
-            try {
-                completeSocialLogin(provider)
-            } catch (e: ApiException) {
-                analyticsTracker.logEvent(
-                    AnalyticsEvents.AUTH_SOCIAL_FAILED,
-                    mapOf(
-                        AnalyticsEvents.Params.PROVIDER to provider,
-                        AnalyticsEvents.Params.REASON to "http_${e.statusCode}",
-                    ),
-                )
-                _state.value =
-                    _state.value.copy(
-                        isLoading = false,
-                        socialLoginProvider = null,
-                        error = e.message,
-                        infoMessage = null,
+        socialLoginJob =
+            viewModelScope.launch {
+                try {
+                    completeSocialLogin(provider)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: ApiException) {
+                    tokenStorage.clearPendingSocialAuth()
+                    analyticsTracker.logEvent(
+                        AnalyticsEvents.AUTH_SOCIAL_FAILED,
+                        mapOf(
+                            AnalyticsEvents.Params.PROVIDER to provider,
+                            AnalyticsEvents.Params.REASON to "http_${e.statusCode}",
+                        ),
                     )
-            } catch (e: Exception) {
-                analyticsTracker.logEvent(
-                    AnalyticsEvents.AUTH_SOCIAL_FAILED,
-                    mapOf(
-                        AnalyticsEvents.Params.PROVIDER to provider,
-                        AnalyticsEvents.Params.REASON to "network",
-                    ),
-                )
-                analyticsTracker.logError(e, "auth_social_$provider")
-                _state.value =
-                    _state.value.copy(
-                        isLoading = false,
-                        socialLoginProvider = null,
-                        error = Strings.CONNECTION_ERROR,
-                        infoMessage = null,
+                    _state.value =
+                        _state.value.copy(
+                            isLoading = false,
+                            socialLoginProvider = null,
+                            error = e.message,
+                            infoMessage = null,
+                        )
+                } catch (e: Exception) {
+                    tokenStorage.clearPendingSocialAuth()
+                    analyticsTracker.logEvent(
+                        AnalyticsEvents.AUTH_SOCIAL_FAILED,
+                        mapOf(
+                            AnalyticsEvents.Params.PROVIDER to provider,
+                            AnalyticsEvents.Params.REASON to "network",
+                        ),
                     )
+                    analyticsTracker.logError(e, "auth_social_$provider")
+                    _state.value =
+                        _state.value.copy(
+                            isLoading = false,
+                            socialLoginProvider = null,
+                            error = Strings.CONNECTION_ERROR,
+                            infoMessage = null,
+                        )
+                }
             }
-        }
     }
 
     fun requestPasswordRecovery(email: String) {
+        stopPendingSocialLogin()
         val normalizedEmail = email.trim().lowercase()
         if (normalizedEmail.isBlank()) {
             _state.value =
@@ -608,6 +799,7 @@ class AuthViewModel(
         newPassword: String,
         onSuccess: () -> Unit = {},
     ) {
+        stopPendingSocialLogin()
         val normalizedToken = token.trim()
         if (normalizedToken.isBlank()) {
             _state.value =
@@ -668,6 +860,7 @@ class AuthViewModel(
     }
 
     fun logout() {
+        stopPendingSocialLogin()
         viewModelScope.launch {
             try {
                 apiClient.logout()
@@ -1019,7 +1212,11 @@ class AuthViewModel(
     }
 
     fun clearError() {
-        _state.value = _state.value.copy(error = null, infoMessage = null)
+        _state.value =
+            _state.value.copy(
+                error = null,
+                infoMessage = if (_state.value.socialLoginProvider != null) _state.value.infoMessage else null,
+            )
     }
 
     val currentServerUrl: String
@@ -1027,5 +1224,10 @@ class AuthViewModel(
 
     fun updateServerUrl(url: String) {
         tokenStorage.serverUrl = url
+    }
+
+    companion object {
+        private const val DEFAULT_SOCIAL_AUTH_TTL_MILLIS = 10L * 60L * 1000L
+        private const val MAX_SOCIAL_POLL_BACKOFF_MILLIS = 5_000L
     }
 }

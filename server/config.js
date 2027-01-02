@@ -12,6 +12,7 @@ const DEFAULT_DEV_ALLOWED_ORIGINS = [
 const DEFAULT_JSON_BODY_LIMIT = '1mb';
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const DEFAULT_AUTH_RATE_LIMIT_MAX = 5;
+const DEFAULT_SOCIAL_AUTH_RATE_LIMIT_MAX = 30;
 const DEFAULT_PASSWORD_RATE_LIMIT_MAX = 5;
 const DEFAULT_RESTORE_RATE_LIMIT_MAX = 3;
 const DEFAULT_EMAIL_VERIFICATION_RATE_LIMIT_MAX = 5;
@@ -86,6 +87,7 @@ const parsedPort = portValue ? Number(portValue) : DEFAULT_PORT;
 const jsonBodyLimit = process.env.JSON_BODY_LIMIT?.trim() || DEFAULT_JSON_BODY_LIMIT;
 const rateLimitWindowMs = parsePositiveIntegerEnv('RATE_LIMIT_WINDOW_MS', DEFAULT_RATE_LIMIT_WINDOW_MS);
 const authRateLimitMax = parsePositiveIntegerEnv('AUTH_RATE_LIMIT_MAX', DEFAULT_AUTH_RATE_LIMIT_MAX);
+const socialAuthRateLimitMax = parsePositiveIntegerEnv('SOCIAL_AUTH_RATE_LIMIT_MAX', DEFAULT_SOCIAL_AUTH_RATE_LIMIT_MAX);
 const passwordRateLimitMax = parsePositiveIntegerEnv('PASSWORD_RATE_LIMIT_MAX', DEFAULT_PASSWORD_RATE_LIMIT_MAX);
 const restoreRateLimitMax = parsePositiveIntegerEnv('RESTORE_RATE_LIMIT_MAX', DEFAULT_RESTORE_RATE_LIMIT_MAX);
 const emailVerificationRateLimitMax = parsePositiveIntegerEnv('EMAIL_VERIFICATION_RATE_LIMIT_MAX', DEFAULT_EMAIL_VERIFICATION_RATE_LIMIT_MAX);
@@ -179,6 +181,7 @@ module.exports = {
     jsonBodyLimit,
     rateLimitWindowMs,
     authRateLimitMax,
+    socialAuthRateLimitMax,
     passwordRateLimitMax,
     restoreRateLimitMax,
     emailVerificationRateLimitMax,

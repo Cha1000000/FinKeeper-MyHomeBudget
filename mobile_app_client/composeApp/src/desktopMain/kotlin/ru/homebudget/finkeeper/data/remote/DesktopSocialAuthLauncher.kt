@@ -8,12 +8,29 @@ class DesktopSocialAuthLauncher : SocialAuthLauncher {
 
     override fun open(url: String): Boolean {
         return try {
-            if (!Desktop.isDesktopSupported()) {
-                false
-            } else {
-                Desktop.getDesktop().browse(URI(url))
-                true
+            val uri = URI(url)
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(uri)
+                return true
             }
+            openViaOsCommand(url)
+        } catch (_: Exception) {
+            openViaOsCommand(url)
+        }
+    }
+
+    private fun openViaOsCommand(url: String): Boolean {
+        val os = System.getProperty("os.name", "").lowercase()
+        val command =
+            when {
+                os.contains("linux") -> listOf("xdg-open", url)
+                os.contains("mac") || os.contains("darwin") -> listOf("open", url)
+                os.contains("win") -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
+                else -> return false
+            }
+        return try {
+            ProcessBuilder(command).start()
+            true
         } catch (_: Exception) {
             false
         }

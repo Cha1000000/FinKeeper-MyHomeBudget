@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
+import ru.homebudget.finkeeper.data.remote.ApiException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -45,6 +46,18 @@ class RetryTest {
 
         assertEquals("ok", result)
         assertEquals(3, calls)
+    }
+
+    @Test
+    fun clientError4xxIsNotRetried() = runTest {
+        var calls = 0
+
+        assertFailsWith<ApiException> {
+            withRetry { calls++; throw ApiException(429, "Слишком много запросов") }
+        }
+
+        assertEquals(1, calls)
+        assertEquals(0L, currentTime)
     }
 
     @Test

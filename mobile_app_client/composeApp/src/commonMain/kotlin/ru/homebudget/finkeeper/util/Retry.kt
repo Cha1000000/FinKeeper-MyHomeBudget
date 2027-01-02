@@ -3,6 +3,7 @@ package ru.homebudget.finkeeper.util
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import ru.homebudget.finkeeper.data.network.isTimeoutOrUnresolvable
+import ru.homebudget.finkeeper.data.remote.ApiException
 
 data class RetryConfig(
     val maxAttempts: Int = 3,
@@ -11,11 +12,13 @@ data class RetryConfig(
 )
 
 /**
- * Не повторяем отмену корутины и таймауты/недоступный адрес: на «зависшей» сети каждая попытка
- * стоит полный таймаут, и ретраи лишь умножают ожидание. Обрывы соединения и 5xx — повторяем.
+ * Не повторяем отмену корутины, таймауты/недоступный адрес и клиентские ошибки 4xx (400/401/403/404/429):
+ * повтор 4xx не исправит ответ сервера, а лишь лишний раз расходует rate limit. Обрывы соединения и 5xx — повторяем.
  */
 fun isRetriableByDefault(throwable: Throwable): Boolean =
-    throwable !is CancellationException && !throwable.isTimeoutOrUnresolvable()
+    throwable !is CancellationException &&
+        !throwable.isTimeoutOrUnresolvable() &&
+        !(throwable is ApiException && throwable.statusCode in 400..499)
 
 suspend fun <T> withRetry(
     config: RetryConfig = RetryConfig(),

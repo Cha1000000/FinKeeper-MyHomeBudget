@@ -285,6 +285,7 @@ object Strings {
     const val ERROR_NAME_BLANK = "Введите название"
     const val INVALID_USERNAME_OR_PASSWORD = "Неверное имя пользователя или пароль"
     const val CONNECTION_ERROR = "Ошибка подключения к серверу"
+    const val TOO_MANY_REQUESTS = "Слишком много попыток. Подождите немного и попробуйте снова."
     const val SOCIAL_BROWSER_OPEN_ERROR = "Не удалось открыть браузер для входа."
     const val SOCIAL_LOGIN_TIMEOUT = "Не удалось завершить вход через соцсеть. Попробуйте ещё раз."
     const val SESSION_EXPIRED = "Сессия истекла. Войдите снова, чтобы продолжить работу."
